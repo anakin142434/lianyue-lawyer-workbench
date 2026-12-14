@@ -6,6 +6,13 @@
 
 ---
 
+## v0.129（2026-12-14）— 8+1 模块化路由拆分、坚果云防冲突守卫与单人主库迁出
+
+- **架构契约与双人协作地基**：新增 [docs/architecture/modules.md](docs/architecture/modules.md) 明确 8+1 模块边界（含独立的团队办案日志与多用户任务模块、主页面方案 B 合同审查板块及临时项目契约）与坚果云防冲突 8 条红线，并写入 `AGENTS.md` 接手必读。
+- **坚果云防冲突守卫 `nutstoreGuard.ts`**：统一提供坚果云同步根识别、NFC 路径归一、隐藏/临时/Office 锁/冲突副本过滤、排他硬链接不可变发布与 Markdown Frontmatter 往返序列化；接入 `ledgerService.ts` 阻断 SQLite 迁入坚果云同步目录并新增 `storageInNutstore` 状态告警；迁出坚果云时 `config.ts` 不再回写含密钥的配置到旧共享目录。
+- **零回归物理拆分**：将 2,526 行 `apps/server/src/index.ts` 拆分为 `apps/server/src/routes/` 下 9 个独立模块路由文件（`index.ts` 瘦身至 165 行），预建 `modules/contractReview`、`caseAnalysis`、`drafting`、`archiveAndKnowledge` 骨架；将 `apps/web/src/api.ts` 拆分为 `apps/web/src/api/*.ts` 并保留统一聚合导出。
+- **验证与主库安全迁出**：修复 `workflow.test.ts` 过期硬编码日期；四包构建与 `pnpm test:all`（服务端 504、Web 84、MCP 4、Python 120、计算 1）全绿；本机 SQLite 主库经 `VACUUM INTO` 安全迁出共享坚果云目录至 `/Users/jujun/LitigationHarnessLocal` 并重启 3090 验证 611 件案件与待归口日志完整。详见 [v0.129 交接文档](docs/handover/HANDOVER_v0.129.md)。
+
 ## v0.128（2026-12-10）— 工作日志候选案件推荐增强与历史待选补算
 
 - **案名当事人与主体关键词提取**：当案件 `ourParties` / `opponentParties` 为空时，从案件名称中自动解析双方当事人组合（`诉`/`与`/`vs`/`控告`/`举报`/`对`）及主体关键词并按命中度排序推荐候选案件，保持自动归档严格阈值不变。

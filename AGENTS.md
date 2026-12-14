@@ -3,9 +3,10 @@
 本项目是面向国内诉讼律师的定制智能体工作台（自研三栏 Web 前端 + DeepSeek Harness `dsh` 内核 + 独立法律 MCP + PRO 4000 当前 OCR）。
 
 ## 接手必读
-1. **先读最新交接文档**：打开 [docs/handover/README.md](docs/handover/README.md) 查看版本索引，并完整阅读最新一版 `HANDOVER_v*.md`（当前最新：[HANDOVER_v0.128.md](docs/handover/HANDOVER_v0.128.md)）。
+1. **先读最新交接文档与模块契约**：打开 [docs/handover/README.md](docs/handover/README.md) 查看版本索引，完整阅读最新一版 `HANDOVER_v*.md`（当前最新：[HANDOVER_v0.129.md](docs/handover/HANDOVER_v0.129.md)），并同步阅读 [docs/architecture/modules.md](docs/architecture/modules.md) 明确 8+1 模块边界与坚果云防冲突红线。
 2. **数据与安全红线**：
    - 案件文件真实存放在 `CASE_STORAGE_ROOT`（未指定时：若外置硬盘 `/Volumes/external 4t` 已挂载则用 `/Volumes/external 4t/自研harness`，否则自动回退至 `~/LitigationHarnessData`；不要把业务案卷写进代码仓库目录）。
+   - **严禁将单人主数据库（`.litigation-harness.db` / `-wal` / `-shm`）、本机进程锁、`.dsh-runtime` 或个人 API Key 配置放入任何坚果云同步目录**；仅团队协同数据（如模块 3 的按成员目录 Append-Only `.md` 办案日志与 `teamTodoStore` 不可变事件文件）允许写入坚果云同步目录，且必须通过 `nutstoreGuard.ts` 遵守 8 条坚果云防冲突红线。
    - 严禁将 `.env` 中的任何 API Key（DeepSeek / Qwen / MinerU）提交到文档、代码或日志中。
    - 隔离的 `dsh` 运行时目录位于 `<caseStorageRoot>/.dsh-runtime`，严禁修改用户本机 `~/.dsh` 下的个人配置。
    - 金助理凭据、浏览器 Profile 与立案准备单／回执台账只能存本机非同步私有目录（默认 `~/.kinglex-workbench/`；可用 `KINGLEX_DATA_ROOT` 隔离），严禁写入坚果云案卷目录或代码仓库。

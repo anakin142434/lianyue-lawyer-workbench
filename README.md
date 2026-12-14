@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.128`** · 累计迭代：**128 个版本**（`v0.1` → `v0.128`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.129`** · 累计迭代：**129 个版本**（`v0.1` → `v0.129`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.129` | 2026-12-14 | 8+1 模块化架构地基改造：落盘 `docs/architecture/modules.md`、实现 `nutstoreGuard.ts` 坚果云防冲突守卫、拆分后端 9 模块路由与前端模块化 API 并预建 4 新模块骨架；本机 SQLite 主库安全迁出共享坚果云至 `~/LitigationHarnessLocal`，504+84+4+120+1 全测通过并重启 3090 | [HANDOVER_v0.129.md](docs/handover/HANDOVER_v0.129.md) |
 | `v0.128` | 2026-12-10 | 修复工作日志未能推荐案件归口：从案名提取双方/单方当事人及主体关键词按匹配度推荐候选案件，并自动补算历史空候选待办；500+84+4+120+1 全测通过并重启 3090 | [HANDOVER_v0.128.md](docs/handover/HANDOVER_v0.128.md) |
 | `v0.127` | 2026-12-07 | 单案「待办与日志」合并双栏，支持模块化拖拉待办转日志、日志编辑/删除确认、顶层仅限本案最高级 AI 批量主控（含内联二次确认与跨案 403 硬拦截）及 AI 思考动画；499+84+4+120+1 全测、隔离 Chrome 验收通过并重启 3090 | [HANDOVER_v0.127.md](docs/handover/HANDOVER_v0.127.md) |
 | `v0.126` | 2026-12-06 | 合并远端 v0.125 与当前分支审计/OCR修复；金助理默认全链路屏蔽，保留本地建案与委托手续；修复相对保存路径，三轮 Chrome 共 54 份下载文书、494+84+3+120+1 全测通过并重启 3090 | [HANDOVER_v0.126.md](docs/handover/HANDOVER_v0.126.md) |
