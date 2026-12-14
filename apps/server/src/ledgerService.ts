@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { closeAllCaseWatchers } from './caseManager.js';
 import { closeDb, getDb, listCases } from './db.js';
 import { prepareStorageRootMigrationLock, runtimeConfig, updateRuntimeSettings, WORKSPACE_ROOT } from './config.js';
+import { assertSafeLocalSqliteRoot, isInsideNutstoreSyncRoot } from './nutstoreGuard.js';
 import { flushLedgerRefresh, getDashboardData, listDeadlines } from './workflowService.js';
 
 const REQUIRED_FILES = ['case-index.json', 'deadlines.json', '_工作台摘要.md'];
@@ -24,12 +25,19 @@ export function isLedgerInitialized(rootPath = runtimeConfig.caseStorageRoot): b
 
 export function getLedgerStatus() {
   const rootPath = runtimeConfig.caseStorageRoot;
+  const nutstoreCheck = isInsideNutstoreSyncRoot(rootPath);
   return {
     initialized: isLedgerInitialized(rootPath),
     rootPath,
     recommendedRoot: rootPath,
     hasExistingData: listCases().length > 0 || listDeadlines().length > 0,
-    files: Object.fromEntries(REQUIRED_FILES.map((name) => [name, fs.existsSync(path.join(rootPath, name))]))
+    files: Object.fromEntries(REQUIRED_FILES.map((name) => [name, fs.existsSync(path.join(rootPath, name))])),
+    storageInNutstore: nutstoreCheck.inside,
+    ...(nutstoreCheck.inside
+      ? {
+          nutstoreWarning: `当前工作台主数据库位于坚果云同步目录（${nutstoreCheck.matchedRoot}），多机同步极易导致 SQLite WAL 坏库与凭据外泄，请尽快迁回本机非同步目录。`
+        }
+      : {})
   };
 }
 
@@ -123,7 +131,12 @@ function validateMigrationRoot(target: string): string {
   if (resolved.includes('.dsh-runtime')) throw new Error('台账目录不能放在模型运行时目录内');
   if (resolved.startsWith(`${current}${path.sep}`) || current.startsWith(`${resolved}${path.sep}`)) throw new Error('新旧台账目录不能相互嵌套');
   if (fs.existsSync(resolved) && fs.lstatSync(resolved).isSymbolicLink()) throw new Error('台账目录不能使用软链接');
-  if (resolved !== current && fs.existsSync(path.join(resolved, '.litigation-harness.db'))) throw new Error('目标目录已有工作台数据库，不能覆盖，请改选空目录或先人工核对');
+  if (resolved !== current) {
+    assertSafeLocalSqliteRoot(resolved);
+    if (fs.existsSync(path.join(resolved, '.litigation-harness.db'))) {
+      throw new Error('目标目录已有工作台数据库，不能覆盖，请改选空目录或先人工核对');
+    }
+  }
   fs.mkdirSync(resolved, { recursive: true });
   return resolved;
 }

@@ -1,0 +1,80 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  assertSafeLocalSqliteRoot,
+  atomicPublishImmutableFile,
+  isIgnoredSyncNoiseFile,
+  isInsideNutstoreSyncRoot,
+  isNutstoreConflictFileName,
+  normalizeSyncPathNFC,
+  parseMarkdownFrontmatter,
+  writeMarkdownFrontmatter
+} from '../nutstoreGuard.js';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-nutstore-guard-'));
+after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+test('坚果云路径检测同时支持注入同步根、Nutstore Files 段与 NFD/NFC 归一', () => {
+  const rootNfc = path.join(tmpDir, '团队同步根', '业务总控').normalize('NFC');
+  const childNfd = path.join(tmpDir, '团队同步根', '业务总控', '日志文件').normalize('NFD');
+  const check = isInsideNutstoreSyncRoot(childNfd, { roots: [rootNfc] });
+  assert.equal(check.inside, true);
+  assert.equal(check.matchedRoot, normalizeSyncPathNFC(rootNfc));
+  assert.throws(() => assertSafeLocalSqliteRoot(childNfd, { roots: [rootNfc] }), /坚果云同步目录/);
+
+  const fallbackPath = path.join(tmpDir, 'Nutstore Files', '共享团队', '案件平台日志文件');
+  assert.equal(isInsideNutstoreSyncRoot(fallbackPath, { roots: [] }).inside, true);
+
+  const safeLocal = path.join(tmpDir, 'LitigationHarnessLocal');
+  assert.equal(isInsideNutstoreSyncRoot(safeLocal, { roots: [rootNfc] }).inside, false);
+  assert.doesNotThrow(() => assertSafeLocalSqliteRoot(safeLocal, { roots: [rootNfc] }));
+});
+
+test('同步噪音文件与坚果云冲突副本文件名识别准确', () => {
+  assert.equal(isNutstoreConflictFileName('log_abc (居君 的冲突副本 2026-12-13).md'), true);
+  assert.equal(isNutstoreConflictFileName('case-index (张瑜 conflicted copy 2026-12-13).json'), true);
+  assert.equal(isNutstoreConflictFileName('2026-12-13_log_abc.md'), false);
+
+  for (const noisy of [
+    '.hidden',
+    '~$委托合同.docx',
+    '.DS_Store',
+    'Thumbs.db',
+    'log_1.md.tmp',
+    'sync.partial',
+    '2026-12-13_log_1 (居君 的冲突副本 2026-12-13).md'
+  ]) {
+    assert.equal(isIgnoredSyncNoiseFile(noisy), true, `${noisy} 应被忽略`);
+  }
+  assert.equal(isIgnoredSyncNoiseFile('2026-12-13_log_1.md'), false);
+  assert.equal(isIgnoredSyncNoiseFile('todo_1234.json'), false);
+});
+
+test('不可变文件排他发布原子落盘且拒绝覆盖已有记录', () => {
+  const target = path.join(tmpDir, 'member-a', 'logs', '2026-12-13_log_01.md');
+  atomicPublishImmutableFile(target, 'first-version');
+  assert.equal(fs.readFileSync(target, 'utf-8'), 'first-version');
+  assert.throws(() => atomicPublishImmutableFile(target, 'second-version'), (err: unknown) => {
+    return err instanceof Error && (err as { statusCode?: number }).statusCode === 409;
+  });
+  assert.equal(fs.readFileSync(target, 'utf-8'), 'first-version');
+});
+
+test('团队办案日志 YAML Frontmatter + Markdown 往返序列化无损', () => {
+  const meta = {
+    schemaVersion: 1,
+    logId: 'log_001',
+    logDate: '2026-12-13',
+    authorName: '居君',
+    portableCaseId: 'case_d18dd3be',
+    status: 'logged'
+  };
+  const body = '明天准备给蓝冬卫案件立案。\n\n- 核对起诉状\n- 整理证据清单';
+  const md = writeMarkdownFrontmatter(meta, body);
+  const parsed = parseMarkdownFrontmatter(md);
+  assert.deepEqual(parsed.frontmatter, meta);
+  assert.equal(parsed.body, body);
+});

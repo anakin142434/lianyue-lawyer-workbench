@@ -14,6 +14,7 @@ import {
   type QwenReasoningEffort,
   type RuntimeSettingsPublic
 } from '@litigation/shared';
+import { isInsideNutstoreSyncRoot } from './nutstoreGuard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -631,7 +632,14 @@ export function updateRuntimeSettings(input: unknown): RuntimeSettingsPublic {
   const releaseTargetLock = targetChanged ? prepareStorageRootMigrationLock(candidate.caseStorageRoot) : () => {};
   let targetLockRetained = false;
   try {
-    persistSettingsAtomically([candidate.caseStorageRoot, previousStorageRoot], persisted);
+    const settingsTargets = [candidate.caseStorageRoot];
+    if (!targetChanged || !isInsideNutstoreSyncRoot(previousStorageRoot).inside) {
+      settingsTargets.push(previousStorageRoot);
+    }
+    if (targetChanged && !isInsideNutstoreSyncRoot(defaultStorageRoot).inside) {
+      settingsTargets.push(defaultStorageRoot);
+    }
+    persistSettingsAtomically(settingsTargets, persisted);
     Object.assign(runtimeConfig, candidate);
     targetLockRetained = true;
     return getPublicSettings();
