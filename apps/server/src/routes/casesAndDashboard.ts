@@ -1,0 +1,758 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  CASE_BUSINESS_CATEGORY_LABELS,
+  type CaseBusinessCategory,
+  type CaseProfile,
+  type CaseWorkStatus,
+  type DeadlineEditInput,
+  type IncrementalScanConfig
+} from '@litigation/shared';
+import { expandHome, runtimeConfig } from '../config.js';
+import {
+  getCaseRow,
+  getDb,
+  listCases,
+  listDocuments
+} from '../db.js';
+import {
+  caseEvents,
+  createDemoConstructionCase,
+  createNewCase,
+  openFileInLocalApp,
+  reconcileCaseFolders,
+  registerExistingCaseFolder,
+  updateCaseProfile,
+  watchCaseDirectory
+} from '../caseManager.js';
+import {
+  bindings,
+  bindLedger,
+  sharedNodes,
+  addSharedNode,
+  changeSharedNode,
+  editSharedDeadline,
+  deleteSharedDeadline
+} from '../sharedLedger.js';
+import { discoverBusinessControlSources, importBusinessControlDeadlines } from '../businessControlImport.js';
+import { browseFolders, createSubfolder, pickFolderNative } from '../folderPicker.js';
+import { isClosedCaseName, scanLocalCasesWithAi } from '../localCaseScanner.js';
+import { applyBusinessCategoryRules, isStandaloneContractReviewMatter } from '../businessCategoryRules.js';
+import {
+  getIncrementalScanStatus,
+  updateIncrementalScanConfig,
+  checkIncrementalScan,
+  listIncrementalScanCandidates,
+  ignoreIncrementalScanCandidates,
+  markIncrementalCandidatesRegistered
+} from '../incrementalCaseScanner.js';
+import { bulkUpdateCaseWorkStatus, updateCaseWorkStatus } from '../caseStatus.js';
+import { setCaseExcluded } from '../caseExclusion.js';
+import { exportPortableMetadata, rebuildPortableMetadata } from '../portableIndexService.js';
+import { discoverNutstoreSyncRoots } from '../nutstoreRoots.js';
+import {
+  excludeSyncRoot,
+  isCaseUnderExcludedSyncRoot,
+  isPathInside,
+  isScanRootExcluded,
+  listExcludedSyncRoots,
+  restoreSyncRoot
+} from '../excludedSyncRoots.js';
+import { cleanupStandaloneContractReviewCases, listStandaloneContractReviewCases } from '../contractReviewCleanup.js';
+import {
+  auditSuspectCases,
+  backfillPortableDismissalMarkers,
+  listCaseDismissals,
+  removeDismissal,
+  restoreDismissal
+} from '../caseDismissalService.js';
+import { syncLedgerFiles } from '../ledgerService.js';
+import { AgentApprovalError, withAgentApproval } from '../agentApprovals.js';
+import {
+  completeDeadlineWithNext,
+  createDeadline,
+  editDeadline,
+  getDashboardData,
+  listDeadlines,
+  rescheduleDeadline,
+  setDeadlineStatus,
+  type DeadlineInput
+} from '../workflowService.js';
+import { parseDeadlineCommand, routeCaseCommand } from '../commandRouter.js';
+
+/** 模块 2：案件扫描与管理（案件台账 CRUD、跨机元数据、排除同步根、总控同步、排期看板、待办期限与本地/增量扫描）。 */
+export function registerCasesAndDashboardRoutes(app: FastifyInstance): void {
+  // Cases CRUD
+  app.get('/api/cases', async () => ({
+    cases: listCases().filter((item) => !isCaseUnderExcludedSyncRoot(item.rootPath))
+  }));
+
+  app.post('/api/cases', async (req, reply) => {
+    const body = (req.body || {}) as Parameters<typeof createNewCase>[0];
+    if (!body.caseName || !body.caseName.trim()) {
+      return reply.code(400).send({ error: '案件名称不能为空' });
+    }
+    const created = createNewCase(body);
+    syncLedgerFiles();
+    return created;
+  });
+
+  app.post('/api/cases/demo', async () => {
+    const created = createDemoConstructionCase();
+    syncLedgerFiles();
+    return created;
+  });
+
+  app.post('/api/cases/reconcile', async () => {
+    const result = await reconcileCaseFolders();
+    if (result.removed.length > 0) syncLedgerFiles();
+    return {
+      ...result,
+      cases: listCases().filter((item) => !isCaseUnderExcludedSyncRoot(item.rootPath))
+    };
+  });
+
+  // 跨机同步：元数据随案卷文件夹走，索引/数据库仍在本机重建。
+  app.post('/api/cases/metadata/export', async (req) => {
+    const body = (req.body || {}) as { dryRun?: boolean; caseIds?: unknown };
+    const caseIds = Array.isArray(body.caseIds)
+      ? body.caseIds.map((value) => String(value)).filter(Boolean)
+      : undefined;
+    return exportPortableMetadata({ dryRun: body.dryRun === true, caseIds });
+  });
+
+  app.post('/api/cases/metadata/rebuild', async (req) => {
+    const body = (req.body || {}) as { dryRun?: boolean; roots?: unknown };
+    const explicitRoots = Array.isArray(body.roots)
+      ? body.roots.map((value) => String(value)).filter(Boolean)
+      : [];
+    const configuredRoots = getIncrementalScanStatus().config.roots
+      .filter((root) => !isScanRootExcluded(root));
+    // 未显式指定时自动识别坚果云同步目录：同一账号下可能有二十多个
+    // 分散在外置盘/用户目录的同步根，逐个人工添加既慢又容易漏。
+    const discoveredRoots = discoverNutstoreSyncRoots({ storageRoot: runtimeConfig.caseStorageRoot })
+      .roots.filter((root) => root.available && !isScanRootExcluded(root.path))
+      .map((root) => root.path);
+    const roots = explicitRoots.length
+      ? explicitRoots
+      : Array.from(new Set([...configuredRoots, ...discoveredRoots]));
+    const result = rebuildPortableMetadata({
+      dryRun: body.dryRun === true,
+      roots
+    });
+    if (!result.dryRun && (result.created > 0 || result.pathUpdated > 0)) syncLedgerFiles();
+    return result;
+  });
+
+  app.get('/api/scan/nutstore-roots', async () => discoverNutstoreSyncRoots({
+    storageRoot: runtimeConfig.caseStorageRoot,
+    forceRefresh: true
+  }));
+
+  app.post('/api/scan/nutstore-roots/apply', async () => {
+    const discovery = discoverNutstoreSyncRoots({
+      storageRoot: runtimeConfig.caseStorageRoot,
+      forceRefresh: true
+    });
+    const current = getIncrementalScanStatus();
+    const usableRoots = current.config.roots.filter((root) => !isScanRootExcluded(root));
+    const roots = Array.from(new Set([
+      ...usableRoots,
+      ...discovery.roots
+        .filter((root) => root.available && !isScanRootExcluded(root.path))
+        .map((root) => root.path)
+    ]));
+    const status = updateIncrementalScanConfig({ ...current.config, roots });
+    return { ...status, added: roots.length - usableRoots.length, discovery };
+  });
+
+  const excludedSyncRootInfos = () => {
+    const cases = listCases();
+    return listExcludedSyncRoots().map((root) => {
+      let available = false;
+      try { available = fs.statSync(root.path).isDirectory(); } catch { /* missing */ }
+      return {
+        ...root,
+        caseCount: cases.filter((item) => isPathInside(root.path, item.rootPath)).length,
+        available
+      };
+    });
+  };
+
+  app.get('/api/scan/excluded-sync-roots', async () => ({ items: excludedSyncRootInfos() }));
+
+  app.post('/api/scan/sync-roots/exclude', async (req, reply) => {
+    const body = (req.body || {}) as { rootPath?: unknown; excluded?: unknown };
+    const rawRootPath = String(body.rootPath || '').trim();
+    if (!rawRootPath) return reply.code(400).send({ error: '缺少同步文件夹路径' });
+    const rootPath = path.resolve(expandHome(rawRootPath));
+    const current = getIncrementalScanStatus();
+    const affectedCases = listCases().filter((item) => isPathInside(rootPath, item.rootPath)).length;
+    const excluded = body.excluded !== false;
+
+    if (excluded) {
+      excludeSyncRoot(rootPath);
+      const roots = current.config.roots.filter((item) => path.resolve(item) !== rootPath);
+      const status = updateIncrementalScanConfig({ ...current.config, roots });
+      return { ...status, ok: true, excluded: true, rootPath, affectedCases, excludedRoots: excludedSyncRootInfos() };
+    }
+
+    restoreSyncRoot(rootPath);
+    const roots = current.config.roots.some((item) => path.resolve(item) === rootPath) || !fs.existsSync(rootPath)
+      ? current.config.roots
+      : [...current.config.roots, rootPath];
+    const status = updateIncrementalScanConfig({ ...current.config, roots });
+    return { ...status, ok: true, excluded: false, rootPath, affectedCases, excludedRoots: excludedSyncRootInfos() };
+  });
+
+  app.get('/api/cases/contract-review/candidates', async () => ({
+    items: listStandaloneContractReviewCases()
+  }));
+
+  app.post('/api/cases/contract-review/cleanup', async (req) => {
+    const body = (req.body || {}) as { dryRun?: boolean };
+    return cleanupStandaloneContractReviewCases({ dryRun: body.dryRun === true });
+  });
+
+  app.get<{ Params: { caseId: string } }>('/api/cases/:caseId', async (req, reply) => {
+    const row = getCaseRow(req.params.caseId);
+    if (!row) return reply.code(404).send({ error: '案件不存在' });
+    watchCaseDirectory(req.params.caseId, row.rootPath);
+    return {
+      profile: row.profile,
+      rootPath: row.rootPath,
+      documents: listDocuments(req.params.caseId)
+    };
+  });
+
+  const PROFILE_PATCH_FIELDS = [
+    'caseName', 'caseNumber', 'court', 'causeOfAction', 'stage', 'ourPosition',
+    'businessCategory', 'attorney', 'closedDate', 'ourParties', 'opponentParties',
+    'thirdParties', 'templateKey', 'autoArchiveThreshold', 'notes'
+  ] as const satisfies ReadonlyArray<keyof CaseProfile>;
+
+  app.patch<{ Params: { caseId: string } }>('/api/cases/:caseId/profile', async (req, reply) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const patch = Object.fromEntries(
+      PROFILE_PATCH_FIELDS.filter((field) => body[field] !== undefined).map((field) => [field, body[field]])
+    ) as Partial<CaseProfile>;
+    if (patch.caseName !== undefined && !String(patch.caseName).trim()) {
+      return reply.code(400).send({ error: '案件名称不能为空' });
+    }
+    if (patch.closedDate !== undefined && patch.closedDate !== '') {
+      const date = typeof patch.closedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patch.closedDate)
+        ? new Date(`${patch.closedDate}T00:00:00Z`) : null;
+      if (!date || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== patch.closedDate) {
+        return reply.code(400).send({ error: '请填写有效的结案日期' });
+      }
+    }
+    const updated = updateCaseProfile(req.params.caseId, patch);
+    if (!updated) return reply.code(404).send({ error: '案件不存在' });
+    syncLedgerFiles();
+    return { profile: updated };
+  });
+
+  app.patch<{ Params: { caseId: string }; Body: { workStatus?: CaseWorkStatus } }>('/api/cases/:caseId/status', async (req) => {
+    const updated = updateCaseWorkStatus(req.params.caseId, req.body?.workStatus as CaseWorkStatus);
+    if (updated.profile.workStatus !== 'pending_archive') syncLedgerFiles();
+    return updated;
+  });
+  app.post<{ Body: { caseIds?: string[]; workStatus?: 'pending_archive' } }>('/api/cases/bulk-status', async (req, reply) => {
+    try {
+      return bulkUpdateCaseWorkStatus(Array.isArray(req.body?.caseIds) ? req.body.caseIds : [], req.body?.workStatus || 'pending_archive');
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+
+  app.post<{ Params: { caseId: string }; Body: { excluded?: boolean } }>('/api/cases/:caseId/exclude', async (req, reply) => {
+    try {
+      const profile = setCaseExcluded(req.params.caseId, Boolean(req.body?.excluded));
+      syncLedgerFiles();
+      return { profile };
+    } catch (error) {
+      if (error instanceof Error && error.message === '案件不存在') return reply.code(404).send({ error: error.message });
+      throw error;
+    }
+  });
+
+
+  app.delete<{ Params: { caseId: string } }>('/api/cases/:caseId', async (req) => {
+    await withAgentApproval({
+      tool: 'delete_case',
+      sessionKind: 'mcp',
+      sessionKey: req.params.caseId,
+      args: { caseId: req.params.caseId },
+      userDirect: req.headers['x-litigation-direct-user'] === '1'
+    });
+    return { ok: true };
+  });
+
+  // ─── 平台排除清单：人工确认「这不是案件」，只删登记、物理文件夹零改动 ──────
+  app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/dismiss', async (req, reply) => {
+    try {
+      return await withAgentApproval({
+        tool: 'dismiss_case',
+        sessionKind: 'mcp',
+        sessionKey: req.params.caseId,
+        args: { caseId: req.params.caseId },
+        userDirect: req.headers['x-litigation-direct-user'] === '1'
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === '案件不存在') {
+        return reply.code(404).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+  app.get('/api/case-dismissals', async () => listCaseDismissals());
+  app.post<{ Body: { dryRun?: boolean } }>('/api/case-dismissals/write-portable-markers', async (req) =>
+    backfillPortableDismissalMarkers({ dryRun: req.body?.dryRun === true }));
+  app.post<{ Body: { id?: string } }>('/api/case-dismissals/restore', async (req, reply) => {
+    if (!req.body?.id) return reply.code(400).send({ error: '缺少排除记录 id' });
+    try {
+      return restoreDismissal(req.body.id);
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  // 疑似误扫批量核查：只读审计 + 批量移出（与单案同一套「只删登记、物理文件夹零改动」逻辑）
+  app.get('/api/case-audit/suspects', async () => auditSuspectCases());
+  app.post<{ Body: { caseIds?: string[] } }>('/api/case-audit/bulk-dismiss', async (req, reply) => {
+    try {
+      return await withAgentApproval({
+        tool: 'bulk_dismiss_cases',
+        sessionKind: 'mcp',
+        args: { caseIds: Array.isArray(req.body?.caseIds) ? req.body.caseIds : [] },
+        userDirect: req.headers['x-litigation-direct-user'] === '1'
+      });
+    } catch (error) {
+      if (error instanceof AgentApprovalError) throw error;
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  app.post<{ Body: { id?: string } }>('/api/case-dismissals/remove', async (req, reply) => {
+    if (!req.body?.id) return reply.code(400).send({ error: '缺少排除记录 id' });
+    try {
+      return { ok: true, removed: removeDismissal(req.body.id) };
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+
+  // Matter workflow: deadlines, result closure, task runs and the global decision dashboard.
+  app.get('/api/dashboard', async (req) => {
+    try { return getDashboardData(await sharedNodes(req)); }
+    catch (err) { return {...getDashboardData(),sharedWarning: String(err instanceof Error ? err.message : err)}; }
+  });
+
+  app.get('/api/sync/business-control/sources', async () => ({
+    sources: discoverBusinessControlSources()
+  }));
+
+  app.post('/api/sync/business-control/preview', async (req, reply) => {
+    const body = (req.body || {}) as {
+      sourcePath?: string;
+      caseOverrides?: Record<string, string>;
+      includePast?: boolean;
+    };
+    const raw = String(body.sourcePath || '').trim();
+    if (!raw) return reply.code(400).send({ error: '请选择或输入总控排期文件路径' });
+    try {
+      return await importBusinessControlDeadlines(path.resolve(expandHome(raw)), {
+        apply: false,
+        caseOverrides: body.caseOverrides,
+        includePast: Boolean(body.includePast)
+      });
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/sync/business-control/apply', async (req, reply) => {
+    const body = (req.body || {}) as {
+      sourcePath?: string;
+      caseOverrides?: Record<string, string>;
+      includePast?: boolean;
+      previewFingerprint?: string;
+    };
+    const raw = String(body.sourcePath || '').trim();
+    if (!raw) return reply.code(400).send({ error: '请选择或输入总控排期文件路径' });
+    if (!body.previewFingerprint) return reply.code(409).send({ error: '缺少有效的预演指纹，请先重新预演核对' });
+    try {
+      const result = await importBusinessControlDeadlines(path.resolve(expandHome(raw)), {
+        apply: true,
+        caseOverrides: body.caseOverrides,
+        includePast: Boolean(body.includePast),
+        previewFingerprint: body.previewFingerprint
+      });
+      caseEvents.emit('case_update', { caseId: '*', type: 'deadline_created' });
+      return result;
+    } catch (err) {
+      const typed = err as Error & { statusCode?: number };
+      return reply.code(typed.statusCode || 400).send({ error: typed.message || String(err) });
+    }
+  });
+  app.post<{Params:{caseId:string}}>('/api/cases/:caseId/bind-ledger', async req => bindLedger(req,req.params.caseId));
+
+  app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/route-command', async (req, reply) => {
+    const row = getCaseRow(req.params.caseId);
+    if (!row) return reply.code(404).send({ error: '案件不存在' });
+    const body = (req.body || {}) as { command?: string };
+    const command = typeof body.command === 'string' ? body.command.trim() : '';
+    if (!command) return reply.code(400).send({ error: '请输入需要办理的事项' });
+    if (command.length > 20_000) return reply.code(400).send({ error: '指令超过长度限制，请分段发送' });
+    return routeCaseCommand(command, `【本案业务类型】${row.profile.businessCategory || '未分类'}`);
+  });
+
+  app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/deadlines/parse', async (req, reply) => {
+    if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
+    const body = (req.body || {}) as { command?: string };
+    const command = String(body.command || '').trim();
+    if (!command) return reply.code(400).send({ error: '请输入节点内容' });
+    return parseDeadlineCommand(command);
+  });
+
+  app.get<{ Params: { caseId: string }; Querystring: { includeClosed?: string } }>(
+    '/api/cases/:caseId/deadlines',
+    async (req) => {
+      const match = bindings().filter(b => b.case_id===req.params.caseId);
+      const nodes = match.length ? await sharedNodes(req,match) : listDeadlines(req.params.caseId);
+      return {shared:!!match.length, deadlines:nodes.filter(d => req.query.includeClosed !== 'false' || d.status==='pending')};
+    }
+  );
+
+  app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/deadlines', async (req) => {
+    const body = (req.body || {}) as Partial<DeadlineInput>;
+    const input = { ...body, caseId: req.params.caseId } as DeadlineInput;
+    const match = bindings().find(b=>b.case_id===input.caseId);
+    const deadline = match ? await addSharedNode(req,match,input) : createDeadline(input);
+    caseEvents.emit('case_update', { caseId: req.params.caseId, type: 'deadline_created', deadlineId: deadline.id });
+    return { deadline };
+  });
+
+  app.post<{Params: {deadlineId: string}; Body:{date:string;time?:string;expected:string}}>('/api/deadlines/:deadlineId/reschedule', async (req) => {
+    if (req.params.deadlineId.startsWith('shared-')) throw new Error('总控当前接口不支持修改节点日期，请在案件总控核对庭期');
+    const deadline = rescheduleDeadline(req.params.deadlineId, req.body.date, req.body.time || '', req.body.expected);
+    caseEvents.emit('case_update', {caseId: deadline.caseId, type: 'deadline_updated', deadlineId: deadline.id});
+    return {deadline};
+  });
+
+  app.patch<{ Params: { deadlineId: string } }>('/api/deadlines/:deadlineId', async (req, reply) => {
+    const body = (req.body || {}) as { status?: 'pending' | 'done' | 'cancelled'; result?: string; expectedUpdatedAt?: string };
+    if (!body.status || !['pending', 'done', 'cancelled'].includes(body.status)) return reply.code(400).send({ error: '缺少或非法节点状态' });
+    if (!body.expectedUpdatedAt) return reply.code(400).send({ error: '缺少节点版本 expectedUpdatedAt，请刷新后重试' });
+    try {
+      if (req.params.deadlineId.startsWith('shared-')) {
+        return { deadline: await changeSharedNode(req, req.params.deadlineId, 'node', { status: body.status, result: body.result }, body.expectedUpdatedAt) };
+      }
+      const deadline = setDeadlineStatus(req.params.deadlineId, body.status, body.result, body.expectedUpdatedAt);
+      caseEvents.emit('case_update', { caseId: deadline.caseId, type: 'deadline_updated', deadlineId: deadline.id });
+      return { deadline };
+    } catch (error) {
+      const typed = error as Error & { statusCode?: number };
+      return reply.code(typed.statusCode || 400).send({ error: typed.message });
+    }
+  });
+
+  const runDeadlineMutation = async (reply: FastifyReply, action: () => unknown) => {
+    try { return await action(); }
+    catch (err) {
+      const error = err as Error & { statusCode?: number };
+      return reply.code(error.statusCode || 400).send({
+        error: error.message,
+        ...(error.statusCode === 404 ? { code: 'DEADLINE_NOT_FOUND' } : {})
+      });
+    }
+  };
+
+  app.patch<{ Params: { deadlineId: string }; Body: DeadlineEditInput }>('/api/deadlines/:deadlineId/details', async (req, reply) => {
+    return runDeadlineMutation(reply, async () => ({ deadline: req.params.deadlineId.startsWith('shared-')
+      ? await editSharedDeadline(req, req.params.deadlineId, req.body)
+      : editDeadline(req.params.deadlineId, req.body) }));
+  });
+
+  app.delete<{ Params: { deadlineId: string }; Body: { expectedUpdatedAt: string } }>('/api/deadlines/:deadlineId', async (req, reply) => {
+    if (req.params.deadlineId.startsWith('shared-')) {
+      return runDeadlineMutation(reply, async () => deleteSharedDeadline(req, req.params.deadlineId, req.body?.expectedUpdatedAt));
+    }
+    // 本地节点：agent 通道先过高危审批（审批错误由全局 setErrorHandler 映射为 409/403），
+    // 其余错误沿用原 runDeadlineMutation 的状态码语义。
+    try {
+      return await withAgentApproval({
+        tool: 'delete_deadline',
+        sessionKind: 'mcp',
+        args: { deadlineId: req.params.deadlineId, expectedUpdatedAt: req.body?.expectedUpdatedAt },
+        userDirect: req.headers['x-litigation-direct-user'] === '1'
+      });
+    } catch (err) {
+      if (err instanceof AgentApprovalError) throw err;
+      const error = err as Error & { statusCode?: number };
+      return reply.code(error.statusCode || 400).send({
+        error: error.message,
+        ...(error.statusCode === 404 ? { code: 'DEADLINE_NOT_FOUND' } : {})
+      });
+    }
+  });
+
+  app.post<{ Params: { deadlineId: string } }>('/api/deadlines/:deadlineId/complete', async (req, reply) => {
+    const body = (req.body || {}) as { result?: string; next?: Omit<DeadlineInput, 'caseId'>; expectedUpdatedAt?: string };
+    if (!body.expectedUpdatedAt) return reply.code(400).send({ error: '缺少节点版本 expectedUpdatedAt，请刷新后重试' });
+    const noteText = typeof body.result === 'string' ? body.result : '';
+    try {
+      if (req.params.deadlineId.startsWith('shared-')) {
+        try {
+          const completed = await changeSharedNode(req, req.params.deadlineId, 'result', {
+            result: noteText,
+            next_date: body.next?.eventDate,
+            next_notes: body.next?.title
+          }, body.expectedUpdatedAt);
+          return { completed };
+        } catch (err) {
+          if (!noteText.trim() && (err as { statusCode?: number }).statusCode !== 409) {
+            const completed = await changeSharedNode(req, req.params.deadlineId, 'result', {
+              result: '已办结', next_date: body.next?.eventDate, next_notes: body.next?.title
+            }, body.expectedUpdatedAt);
+            return { completed };
+          }
+          throw err;
+        }
+      }
+      const result = completeDeadlineWithNext(req.params.deadlineId, noteText, body.next, body.expectedUpdatedAt);
+      caseEvents.emit('case_update', { caseId: result.completed.caseId, type: 'deadline_completed', deadlineId: result.completed.id });
+      return result;
+    } catch (error) {
+      const typed = error as Error & { statusCode?: number };
+      return reply.code(typed.statusCode || 400).send({ error: typed.message });
+    }
+  });
+
+
+  // AI One-Click Local Case Scanner
+  const isLocalFolderRequest = (req: { headers: Record<string, string | string[] | undefined>; hostname: string }) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    return (
+      ['127.0.0.1', 'localhost', '[::1]'].includes(req.hostname) &&
+      req.headers['sec-fetch-site'] !== 'cross-site' &&
+      (!origin || new URL(origin).host === req.headers.host)
+    );
+  };
+
+  app.post('/api/scan/folders', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) {
+      return reply.code(403).send({ error: '请从本机工作台选择目录' });
+    }
+    try {
+      return await browseFolders((req.body as { directory?: string })?.directory);
+    } catch {
+      return reply.code(400).send({ error: '无法读取此目录，请检查目录权限或选择其他位置' });
+    }
+  });
+
+  app.post('/api/scan/folders/create', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) {
+      return reply.code(403).send({ error: '请从本机工作台创建目录' });
+    }
+    const body = (req.body || {}) as { directory?: string; name?: string };
+    try {
+      const folder = await createSubfolder(String(body.directory || ''), String(body.name || ''));
+      return { folder };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/scan/pick-folder', async (_req, reply) => {
+    if (process.platform !== 'darwin') {
+      return reply.code(400).send({ error: '当前系统不支持弹窗选目录，请直接粘贴文件夹路径' });
+    }
+    const result = await pickFolderNative();
+    if (result.error) {
+      return reply.code(500).send({ error: `打开访达目录选择器失败：${result.error}` });
+    }
+    return { path: result.path, cancelled: result.cancelled };
+  });
+
+  app.get('/api/scan/incremental/status', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) return reply.code(403).send({ error: '请从本机工作台管理扫描目录' });
+    return getIncrementalScanStatus();
+  });
+  app.patch('/api/scan/incremental/config', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) return reply.code(403).send({ error: '请从本机工作台管理扫描目录' });
+    try { return updateIncrementalScanConfig((req.body || {}) as Partial<IncrementalScanConfig>); }
+    catch (err) { return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) }); }
+  });
+  app.post('/api/scan/incremental/check', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) return reply.code(403).send({ error: '请从本机工作台启动扫描' });
+    try { return checkIncrementalScan(); }
+    catch (err) { return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) }); }
+  });
+  app.get('/api/scan/incremental/candidates', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) return reply.code(403).send({ error: '请从本机工作台查看扫描候选' });
+    return listIncrementalScanCandidates();
+  });
+  app.post('/api/scan/incremental/ignore', async (req, reply) => {
+    if (!isLocalFolderRequest(req)) return reply.code(403).send({ error: '请从本机工作台管理扫描候选' });
+    return ignoreIncrementalScanCandidates(Array.isArray((req.body as { ids?: unknown })?.ids) ? (req.body as { ids: string[] }).ids : []);
+  });
+
+  app.post('/api/scan/local-cases', async (req, reply) => {
+    const body = (req.body || {}) as { rootPath?: string; maxDepth?: number; fullDisk?: boolean; extraRoots?: string[] };
+    const fullDisk = Boolean(body.fullDisk);
+    const rawRoot = fullDisk ? '' : (body.rootPath || runtimeConfig.caseStorageRoot || '').trim();
+    const targetRoot = rawRoot ? path.resolve(expandHome(rawRoot)) : '';
+    if (!fullDisk && (!fs.existsSync(targetRoot) || !fs.statSync(targetRoot).isDirectory())) {
+      return reply.code(400).send({ error: `待扫描目录不存在或不可访问：${targetRoot}` });
+    }
+    const extraRoots = Array.isArray(body.extraRoots)
+      ? body.extraRoots.filter((p): p is string => typeof p === 'string' && Boolean(p.trim())).map((p) => path.resolve(expandHome(p.trim())))
+      : [];
+
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive'
+    });
+    const sendSse = (event: string, data: unknown) => {
+      if (!reply.raw.writableEnded) {
+        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+    };
+
+    const abortController = new AbortController();
+    reply.raw.on('close', () => abortController.abort());
+
+    try {
+      await scanLocalCasesWithAi({
+        rootPath: targetRoot,
+        fullDisk,
+        extraRoots,
+        maxDepth: typeof body.maxDepth === 'number' ? body.maxDepth : 5,
+        signal: abortController.signal,
+        onProgress: (ev) => {
+          if (ev.type === 'status') {
+            sendSse('status', ev);
+          } else if (ev.type === 'batch_result') {
+            sendSse('batch_result', ev);
+          } else if (ev.type === 'done') {
+            sendSse('done', { summary: ev.summary });
+          } else if (ev.type === 'error') {
+            sendSse('error', { message: ev.message });
+          }
+        }
+      });
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        sendSse('error', { message: err instanceof Error ? err.message : String(err) });
+      }
+    } finally {
+      if (!reply.raw.writableEnded) reply.raw.end();
+    }
+  });
+
+  app.post('/api/scan/reveal-path', async (req, reply) => {
+    const body = (req.body || {}) as { targetPath?: string };
+    const raw = String(body.targetPath || '').trim();
+    if (!raw) return reply.code(400).send({ error: '缺少目标路径' });
+    const resolved = path.resolve(expandHome(raw));
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      return reply.code(404).send({ error: `目标目录不存在：${resolved}` });
+    }
+    try {
+      await openFileInLocalApp(resolved, false);
+      return { ok: true, path: resolved };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err), path: resolved });
+    }
+  });
+
+  app.post('/api/scan/register', async (req, reply) => {
+    const body = (req.body || {}) as {
+      items?: Array<{
+        absPath: string;
+        caseName: string;
+        category: CaseBusinessCategory;
+        caseNumber?: string;
+        court?: string;
+        parentProject?: string;
+        reason?: string;
+        closed?: boolean;
+        /** 手动勾选登记：覆盖历史排除标记。 */
+        manualOverride?: boolean;
+      }>;
+    };
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) {
+      return reply.code(400).send({ error: '请至少勾选 1 个案件' });
+    }
+
+    let registeredCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    const results: Array<{ absPath: string; caseId: string; caseName: string; existed: boolean; status: 'registered' | 'existing' | 'failed'; error?: string; overrodeExclusion?: boolean }> = [];
+    const postCommitWatchers: Array<{ caseId: string; rootPath: string }> = [];
+    const db = getDb();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const item of items) {
+        db.exec('SAVEPOINT scan_reg_item');
+        try {
+          const requested: CaseBusinessCategory =
+            item.category && Object.prototype.hasOwnProperty.call(CASE_BUSINESS_CATEGORY_LABELS, item.category)
+              ? item.category
+              : 'civil';
+          const labelTexts = [String(item.caseName || ''), path.basename(String(item.absPath || ''))];
+          if (isStandaloneContractReviewMatter(labelTexts)) {
+            throw new Error('合同审查、合同审核或协议审查不是独立案件，请归入常年顾问项目后再登记');
+          }
+          const cat = applyBusinessCategoryRules(requested, labelTexts);
+          const closed = item.closed === true || isClosedCaseName(path.resolve(String(item.absPath || '')));
+          const res = registerExistingCaseFolder({
+            rootPath: item.absPath,
+            caseName: item.caseName,
+            businessCategory: cat,
+            caseNumber: item.caseNumber,
+            court: item.court,
+            parentProject: item.parentProject,
+            stage: closed ? '已结案' : undefined,
+            notes: [item.reason ? `${item.manualOverride ? '手动勾选登记' : 'AI 扫描识别'}：${item.reason}` : '', closed ? '来源目录名含"结案"，自动归类为已结案' : '']
+              .filter(Boolean).join(' | '),
+            manualOverride: item.manualOverride === true
+          }, { watch: false });
+          db.exec('RELEASE SAVEPOINT scan_reg_item');
+          if (res.existed) skippedCount += 1;
+          else {
+            registeredCount += 1;
+            postCommitWatchers.push({ caseId: res.profile.caseId, rootPath: res.rootPath });
+          }
+          results.push({ absPath: res.rootPath, caseId: res.profile.caseId, caseName: res.profile.caseName,
+            existed: res.existed, status: res.existed ? 'existing' : 'registered',
+            overrodeExclusion: res.overrodeExclusion === true });
+        } catch (error) {
+          db.exec('ROLLBACK TO SAVEPOINT scan_reg_item');
+          db.exec('RELEASE SAVEPOINT scan_reg_item');
+          failedCount += 1;
+          results.push({ absPath: path.resolve(String(item.absPath || '')), caseId: '', caseName: String(item.caseName || ''),
+            existed: false, status: 'failed', error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    for (const item of postCommitWatchers) watchCaseDirectory(item.caseId, item.rootPath);
+    const successful = results.filter(result => result.status !== 'failed');
+    let warning: string | undefined;
+    try { await markIncrementalCandidatesRegistered(successful.map(result => result.absPath)); }
+    catch (error) { warning = `案件已登记，但扫描候选状态刷新失败：${error instanceof Error ? error.message : String(error)}`; }
+    try { syncLedgerFiles(); }
+    catch (error) { warning = `${warning ? `${warning}；` : ''}台账刷新失败：${error instanceof Error ? error.message : String(error)}`; }
+    return { registeredCount, skippedCount, failedCount, results, warning };
+  });
+
+}

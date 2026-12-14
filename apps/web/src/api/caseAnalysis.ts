@@ -1,0 +1,118 @@
+import type {
+  CaseDocument,
+  CaseOcrBatchKind,
+  CaseOcrFileEntry,
+  CaseOcrRunRecord,
+  CaseOcrStatusSummary,
+  CaseProfile,
+  CriminalReviewOcrResult,
+  CriminalReviewPreflight,
+  CriminalReviewStatusResult
+} from '@litigation/shared';
+import { req } from './client';
+
+/** 模块 6：案卷梳理（增量 OCR、画像抽取、证据清单导出与刑事阅卷）。 */
+export const caseAnalysisApi = {
+  getCaseOcrStatus: (caseId: string, folderRelPath: string) =>
+    req<CaseOcrStatusSummary>(`/api/cases/${encodeURIComponent(caseId)}/ocr/status?${new URLSearchParams({ folderRelPath })}`),
+  streamCaseIncrementalOcr: async (
+    caseId: string,
+    selection: { folderRelPath: string; selectedPaths: string[]; retryFailed?: boolean },
+    handlers: {
+      onStatus?: (data: { message: string; totalPending?: number; skippedCount?: number; currentIndex?: number }) => void;
+      onFileStart?: (data: { sourceRelPath: string; outputRelPath: string; batchKind: CaseOcrBatchKind; index: number; total: number }) => void;
+      onFileProgress?: (data: { sourceRelPath: string; message: string }) => void;
+      onFileDone?: (data: { entry: CaseOcrFileEntry; index: number; total: number }) => void;
+      onFileError?: (data: { sourceRelPath: string; error: string; index: number; total: number }) => void;
+      onDone?: (data: { summary: CaseOcrStatusSummary; run: CaseOcrRunRecord | null; message: string }) => void;
+      onError?: (err: string) => void;
+    }
+  ) => {
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/ocr/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Litigation-Workbench': '1' },
+      body: JSON.stringify(selection)
+    });
+    if (!res.ok || !res.body) {
+      const txt = await res.text().catch(() => '');
+      let msg = txt;
+      try { const body = JSON.parse(txt); msg = body.message || body.error || txt; } catch { /* plain */ }
+      handlers.onError?.(msg || `HTTP ${res.status}`);
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const part of parts) {
+        const lines = part.split('\n');
+        let eventName = 'message';
+        let dataStr = '';
+        for (const line of lines) {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+        }
+        if (!dataStr) continue;
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (eventName === 'status') handlers.onStatus?.(parsed);
+          else if (eventName === 'file_start') handlers.onFileStart?.(parsed);
+          else if (eventName === 'file_progress') handlers.onFileProgress?.(parsed);
+          else if (eventName === 'file_done') handlers.onFileDone?.(parsed);
+          else if (eventName === 'file_error') handlers.onFileError?.(parsed);
+          else if (eventName === 'done') handlers.onDone?.(parsed);
+          else if (eventName === 'error') handlers.onError?.(parsed.error || parsed.message || 'PDF OCR 转换失败');
+        } catch {
+          // ignore partial json
+        }
+      }
+    }
+  },
+
+  extractCaseProfile: (caseId: string) =>
+    req<{
+      profile: CaseProfile;
+      updatedFields: Array<'caseNumber' | 'court' | 'causeOfAction' | 'ourParties' | 'opponentParties' | 'thirdParties'>;
+      sourceDocumentCount: number;
+      diskReadCount: number;
+      sources: Array<{ field: string; source: string; quote: string }>;
+      message: string;
+    }>(`/api/cases/${encodeURIComponent(caseId)}/extract-profile`, { method: 'POST' }),
+
+  generateEvidenceList: (caseId: string, documentIds?: string[]) => req<{ document: CaseDocument }>(`/api/cases/${encodeURIComponent(caseId)}/export/evidence-list`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({documentIds})
+  }),
+
+  // Criminal review: exact selected PDFs, background runs and OCR confirmation
+  preflightCriminalReview: (caseId: string, sourceRelativePaths: string[]) =>
+    req<CriminalReviewPreflight>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/preflight`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sourceRelativePaths })
+    }),
+  startCriminalReview: (caseId: string, sourceRelativePaths: string[], selectedReadablePaths?: string[]) =>
+    req<CriminalReviewStatusResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/start`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sourceRelativePaths, selectedReadablePaths })
+    }),
+  getCriminalReviewStatus: (caseId: string) =>
+    req<CriminalReviewStatusResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/status`),
+  cancelCriminalReview: (caseId: string) =>
+    req<CriminalReviewStatusResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/cancel`, { method: 'POST' }),
+  resumeCriminalReview: (caseId: string, runId?: string) =>
+    req<CriminalReviewStatusResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/resume`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runId })
+    }),
+  abandonCriminalReview: (caseId: string, runId?: string) =>
+    req<CriminalReviewStatusResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/abandon`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runId })
+    }),
+  runCriminalReviewOcr: (caseId: string, sourceRelativePaths: string[], ocrPaths: string[], retryFailed = false) =>
+    req<CriminalReviewOcrResult>(`/api/cases/${encodeURIComponent(caseId)}/criminal-review/ocr`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sourceRelativePaths, ocrPaths, retryFailed })
+    })
+};

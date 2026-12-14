@@ -1,0 +1,242 @@
+import type {
+  CaseDocument,
+  CaseFileNode,
+  ChatMessageChannel,
+  ChatMessageRecord,
+  DocumentPage,
+  RuntimeSettingsPublic,
+  CourtIntakeSettings,
+  SkillInfo,
+  TaskRunRecord,
+  AgentApprovalItem
+} from '@litigation/shared';
+import { BASE, ApiError, CHAT_CANCEL_REQUEST_FAILED, CHAT_CASE_ACTIVATION_ABORT, req, type LedgerStatus } from './client';
+
+/** Layer 0：台账状态、系统设置、文件树/预览/SuperDoc、技能、审批中心与对话流接口。 */
+export const systemApi = {
+  // Settings & Health
+  getLedgerStatus: () => req<LedgerStatus>('/api/ledger/status'),
+  initializeLedger: (rootPath: string) =>
+    req<{ rootPath: string; migrated: boolean; backupPath?: string; caseCount: number; deadlineCount: number }>('/api/ledger/initialize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rootPath })
+    }),
+  getSettings: () => req<RuntimeSettingsPublic & CourtIntakeSettings>('/api/settings'),
+  updateSettings: (patch: Record<string, unknown>) =>
+    req<RuntimeSettingsPublic & CourtIntakeSettings>('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    }),
+  testMineru: () => req<{ ok: boolean; tools?: string[]; message: string }>('/api/settings/test-mineru', { method: 'POST' }),
+
+  revealCaseFolder: (caseId: string) =>
+    req<{ ok: boolean; path?: string }>(`/api/cases/${encodeURIComponent(caseId)}/reveal`, { method: 'POST' }),
+
+  listCaseFiles: async (caseId: string) => {
+    const result = await req<{ files: CaseFileNode[]; truncated?: boolean; error?: string }>(`/api/cases/${encodeURIComponent(caseId)}/files`);
+    if (result.truncated || result.error || !Array.isArray(result.files)) {
+      const detail = result.error ? `（${result.error}）` : '';
+      throw new ApiError(`文件树响应不完整${detail}，未更新当前目录与选择`, 409, 'CASE_FILE_TREE_INCOMPLETE');
+    }
+    return { files: result.files };
+  },
+  registerCaseFile: (caseId: string, relPath: string) =>
+    req<{ document: CaseDocument; pages: DocumentPage[] }>(`/api/cases/${encodeURIComponent(caseId)}/register-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relPath, previewOnly: true })
+    }),
+  openCaseFile: (caseId: string, relPath: string, reveal = false) =>
+    req<{ ok: boolean }>(`/api/cases/${encodeURIComponent(caseId)}/open-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relPath, reveal })
+    }),
+
+  // Documents
+  listDocuments: (caseId: string) => req<{ documents: CaseDocument[] }>(`/api/cases/${encodeURIComponent(caseId)}/documents`),
+  getDocumentPages: (docId: string) =>
+    req<{ document: CaseDocument; pages: DocumentPage[] }>(`/api/documents/${encodeURIComponent(docId)}/pages`),
+  getWordContent: (docId: string) =>
+    req<{ text: string; formatNotice: string; sourceSha: string }>(`/api/documents/${encodeURIComponent(docId)}/word-content`),
+  loadSuperDocFile: async (docId: string, fileName: string, signal: AbortSignal) => {
+    const res = await fetch(`${BASE}/api/documents/${encodeURIComponent(docId)}/superdoc-file`, { signal });
+    if (!res.ok) throw new Error(`读取 Word 文件失败（${res.status}）`);
+    const sourceSha = res.headers.get('X-Source-Sha');
+    if (!sourceSha) throw new Error('Word 文件缺少版本信息，请重新打开');
+    const blob = await res.blob();
+    return { file: new File([blob], fileName, { type: blob.type }), sourceSha };
+  },
+  saveSuperDocFile: (docId: string, file: Blob, expectedSha: string) =>
+    req<{ document: CaseDocument; pages: DocumentPage[]; backupPath: string }>(`/api/documents/${encodeURIComponent(docId)}/superdoc-file`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'X-Source-Sha': expectedSha
+      },
+      body: file
+    }),
+  saveWordContent: (docId: string, text: string, expectedSha: string) =>
+    req<{ document: CaseDocument; pages: DocumentPage[]; backupPath: string; formatNotice: string }>(`/api/documents/${encodeURIComponent(docId)}/word-content`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, expectedSha })
+    }),
+  getTextContent: (docId: string) =>
+    req<{ text: string; formatNotice: string; sourceSha: string }>(`/api/documents/${encodeURIComponent(docId)}/text-content`),
+  saveTextContent: (docId: string, text: string, expectedSha: string) =>
+    req<{ document: CaseDocument; pages: DocumentPage[]; backupPath: string; formatNotice: string }>(`/api/documents/${encodeURIComponent(docId)}/text-content`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, expectedSha })
+    }),
+  moveDocument: (docId: string, payload: { targetFolderPath: string; newFileName?: string; needsReview?: boolean }) =>
+    req<{ document: CaseDocument }>(`/api/documents/${encodeURIComponent(docId)}/move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  reparseDocument: (docId: string, forceMineru = false) =>
+    req<{ document: CaseDocument; pages: DocumentPage[] }>(`/api/documents/${encodeURIComponent(docId)}/reparse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceMineru })
+    }),
+  deleteDocument: (docId: string) =>
+    req<{ ok: boolean }>(`/api/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' }),
+  openDocumentLocal: (docId: string, reveal = false) =>
+    req<{ ok: boolean }>(`/api/documents/${encodeURIComponent(docId)}/open-local`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reveal })
+    }),
+  documentRawUrl: (docId: string) => `/api/documents/${encodeURIComponent(docId)}/raw`,
+  documentDocxPreviewUrl: (docId: string) => `/api/documents/${encodeURIComponent(docId)}/docx-preview`,
+
+  // Skills
+  listSkills: () => req<{ skills: SkillInfo[] }>('/api/skills'),
+  toggleSkill: (skillId: string, enabled: boolean) =>
+    req<{ skills: SkillInfo[] }>(`/api/skills/${encodeURIComponent(skillId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled })
+    }),
+
+  // Chat
+  listMessages: (caseId: string, channel: ChatMessageChannel = 'assistant') =>
+    req<{ messages: ChatMessageRecord[] }>(
+      `/api/cases/${encodeURIComponent(caseId)}/messages${channel === 'todos_logs' ? '?channel=todos_logs' : ''}`
+    ),
+  clearMessages: (caseId: string, channel: ChatMessageChannel = 'assistant') =>
+    req<{ ok: boolean }>(
+      `/api/cases/${encodeURIComponent(caseId)}/messages${channel === 'todos_logs' ? '?channel=todos_logs' : ''}`,
+      { method: 'DELETE' }
+    ),
+  streamChat: async (
+    caseId: string,
+    payload: {
+      message: string;
+      channel?: ChatMessageChannel;
+      defaultAuthorId?: string | null;
+      skillId?: string;
+      referencedDocIds?: string[];
+      externalReferences?: string[];
+    },
+    handlers: {
+      onStart?: (taskId: string) => void;
+      onDelta?: (delta: string) => void;
+      onTool?: (event: { name: string; status: string; summary?: string }) => void;
+      onStatus?: (status: string) => void;
+      onDone?: (msg: ChatMessageRecord) => void | Promise<void>;
+      onCancelled?: (message?: string) => void;
+      onError?: (err: string) => void;
+    },
+    signal?: AbortSignal
+  ) => {
+    let terminal = false;
+    let errorReported = false;
+    const reportError = (message: string) => {
+      if (errorReported) return;
+      errorReported = true;
+      handlers.onError?.(message);
+    };
+    try {
+      const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Litigation-Workbench': '1' },
+        body: JSON.stringify(payload),
+        signal
+      });
+      if (!res.ok || !res.body) throw new Error(await res.text() || `请求失败（${res.status}）`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        if (signal?.aborted) break;
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const part of parts) {
+          if (signal?.aborted) break;
+          const lines = part.split('\n');
+          let eventName = 'message';
+          let dataStr = '';
+          for (const line of lines) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(dataStr) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (eventName === 'start' && parsed.taskId) handlers.onStart?.(String(parsed.taskId));
+          else if (eventName === 'delta') handlers.onDelta?.(String(parsed.text || ''));
+          else if (eventName === 'tool') handlers.onTool?.(parsed as unknown as { name: string; status: string; summary?: string });
+          else if (eventName === 'status') handlers.onStatus?.(String(parsed.message || ''));
+          else if (eventName === 'heartbeat') handlers.onStatus?.(String(parsed.message || '办案引擎仍在运行，可点击停止'));
+          else if (eventName === 'done') {
+            terminal = true;
+            await handlers.onDone?.(parsed.message as ChatMessageRecord);
+          } else if (eventName === 'cancelled') {
+            terminal = true;
+            handlers.onCancelled?.(String(parsed.message || '已停止本次处理'));
+          } else if (eventName === 'error') {
+            terminal = true;
+            reportError(String(parsed.error || '未知错误'));
+          }
+        }
+      }
+      if (!terminal && !signal?.aborted) throw new Error('处理连接已中断，未收到完成结果；请刷新后核对任务状态，不要重复提交');
+    } catch (error) {
+      if (signal?.aborted) {
+        if (signal.reason === CHAT_CANCEL_REQUEST_FAILED || signal.reason === CHAT_CASE_ACTIVATION_ABORT) return;
+        handlers.onCancelled?.('已停止本次处理');
+        return;
+      }
+      reportError(error instanceof Error ? error.message : String(error));
+    }
+  },
+  cancelTask: (taskId: string) => req<{ ok: boolean; status?: string; message?: string }>(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' }),
+
+  // Agent 高危操作审批中心（仅 UI 使用，不对 agent 开放）
+  listAgentApprovals: (status?: 'pending' | 'approved' | 'rejected' | 'expired') =>
+    req<{ approvals: AgentApprovalItem[]; pendingCount: number }>(`/api/agent-approvals${status ? `?status=${status}` : ''}`),
+  approveAgentApproval: (id: string, decidedBy?: string) =>
+    req<{ result: unknown }>(`/api/agent-approvals/${encodeURIComponent(id)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decidedBy })
+    }),
+  rejectAgentApproval: (id: string, reason?: string, decidedBy?: string) =>
+    req<{ ok: boolean }>(`/api/agent-approvals/${encodeURIComponent(id)}/reject`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decidedBy, reason })
+    }),
+
+  listTasks: (caseId?: string) => req<{ tasks: TaskRunRecord[] }>(`/api/tasks${caseId ? `?caseId=${encodeURIComponent(caseId)}` : ''}`)
+};

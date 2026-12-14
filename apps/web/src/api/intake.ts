@@ -1,0 +1,181 @@
+import type {
+  ArchiveProposalItem,
+  CaseDocument,
+  IntakeStagedItem,
+  IntakeGuidanceRequest,
+  IntakeGuidanceResponse,
+  SmsIntakeResponse,
+  StandaloneTodoRecord,
+  StandaloneTodoDocument,
+  WechatChannelConfig,
+  WechatChannelStatus,
+  WechatConversationPage,
+  SuggestedNewCaseInfo
+} from '@litigation/shared';
+import { req } from './client';
+
+/** 模块 1：信息和材料入口（微信助理、单案上传与归档确认、跨案收件、短信与未立项待办）。 */
+export const intakeApi = {
+  // 微信助理（设置 → 本机环境 → 微信助理卡片）
+  wechatStatus: () => req<WechatChannelStatus>('/api/wechat/status'),
+  wechatConversations: (options: { q?: string; before?: number; signal?: AbortSignal } = {}) => {
+    const query = new URLSearchParams();
+    if (options.q) query.set('q', options.q);
+    if (options.before) query.set('before', String(options.before));
+    return req<WechatConversationPage>(`/api/wechat/conversations?${query}`, { signal: options.signal });
+  },
+  wechatRequestQrcode: () =>
+    req<{ ok: boolean; message: string }>('/api/wechat/qrcode', { method: 'POST' }),
+  wechatUnbind: () => req<WechatChannelStatus>('/api/wechat/unbind', { method: 'POST' }),
+  wechatUpdateConfig: (patch: Partial<WechatChannelConfig>) =>
+    req<WechatChannelStatus>('/api/wechat/config', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    }),
+  wechatVerifyCode: (code: string) =>
+    req<WechatChannelStatus>('/api/wechat/verify-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    }),
+  wechatTest: () => req<{ ok: boolean; message: string }>('/api/wechat/test', { method: 'POST' }),
+  wechatSendFileSummary: (id: string) =>
+    req<{ ok: boolean; message: string; summary?: string }>(
+      `/api/wechat/files/${encodeURIComponent(id)}/summary`,
+      { method: 'POST' }
+    ),
+  wechatSaveFile: (id: string, caseId: string) =>
+    req<{ caseId: string; relPath: string; docId?: string; warning?: string }>(
+      `/api/wechat/files/${encodeURIComponent(id)}/save`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caseId })
+      }
+    ),
+
+  // Upload & Auto-Archive (supports optional targetFolderPath when dropped directly onto a left folder)
+  uploadFiles: async (
+    caseId: string,
+    files: File[],
+    options: { autoApply?: boolean; forceMineru?: boolean; targetFolderPath?: string } = {}
+  ): Promise<{ batchId: string; messageId: string; proposals: ArchiveProposalItem[] }> => {
+    const form = new FormData();
+    files.forEach((f) => form.append('files', f, f.name));
+    form.append('autoApply', String(options.autoApply ?? true));
+    form.append('forceMineru', String(options.forceMineru ?? false));
+    if (options.targetFolderPath) {
+      form.append('targetFolderPath', options.targetFolderPath);
+    }
+    return req(`/api/cases/${encodeURIComponent(caseId)}/upload`, {
+      method: 'POST',
+      body: form
+    });
+  },
+
+  // Global Cross-Case Intake
+  analyzeIntake: async (
+    files: File[],
+    options: { mode: 'auto' | 'manual'; manualCaseId?: string; forceMineru?: boolean }
+  ): Promise<{ items: IntakeStagedItem[] }> => {
+    const form = new FormData();
+    files.forEach((f) => form.append('files', f, f.name));
+    form.append('mode', options.mode);
+    if (options.manualCaseId) form.append('manualCaseId', options.manualCaseId);
+    form.append('forceMineru', String(options.forceMineru ?? false));
+    return req('/api/intake/analyze', {
+      method: 'POST',
+      body: form
+    });
+  },
+  commitIntake: (
+    assignments: Array<{
+      intakeId: string;
+      caseId?: string;
+      createNewCase?: SuggestedNewCaseInfo;
+      targetFolderPath: string;
+      fileName?: string;
+      confirmHearing?: boolean;
+      confirmPreservation?: boolean;
+    }>
+  ) =>
+    req<{
+      results: Array<{
+        intakeId: string;
+        ok: boolean;
+        caseId?: string;
+        caseName?: string;
+        docId?: string;
+        fileName?: string;
+        folderPath?: string;
+        duplicate?: boolean;
+        error?: string;
+        hearingError?: string;
+        preservationError?: string;
+      }>;
+    }>('/api/intake/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assignments })
+    }),
+  listStagedIntake: (signal?: AbortSignal) =>
+    req<{ items: IntakeStagedItem[]; todoAddedIds: string[] }>('/api/intake/staged', { signal }),
+  discardIntake: (intakeId: string) =>
+    req<{ ok: boolean }>(`/api/intake/${encodeURIComponent(intakeId)}`, { method: 'DELETE' }),
+  clearIntake: () => req<{ cleared: number }>('/api/intake', { method: 'DELETE' }),
+  guideIntake: (payload: IntakeGuidanceRequest) =>
+    req<IntakeGuidanceResponse>('/api/intake/guidance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  processSmsIntake: (text: string) =>
+    req<SmsIntakeResponse>('/api/intake/sms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    }),
+  addIntakeTodo: (intakeId: string) =>
+    req<{ ok: true; intakeId: string; todos: StandaloneTodoRecord[] }>(
+      `/api/intake/${encodeURIComponent(intakeId)}/todo`,
+      { method: 'POST' }
+    ),
+  listStandaloneTodos: () => req<{ items: StandaloneTodoRecord[] }>('/api/standalone-todos'),
+  standaloneTodoDocument: (id: string, caseId?: string, signal?: AbortSignal) =>
+    req<StandaloneTodoDocument>(`/api/standalone-todos/${encodeURIComponent(id)}/document${caseId ? `?caseId=${encodeURIComponent(caseId)}` : ''}`, { signal }),
+  archiveStandaloneTodoDocument: (id: string, caseId: string, folderPath: string) =>
+    req<{ relPath: string; caseId: string; docId?: string; warning?: string }>(
+      `/api/standalone-todos/${encodeURIComponent(id)}/archive`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ caseId, folderPath })
+      }
+    ),
+  completeStandaloneTodo: (id: string) =>
+    req<{ todo: StandaloneTodoRecord }>(`/api/standalone-todos/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
+  confirmArchiveProposal: (
+    caseId: string,
+    payload: {
+      messageId: string;
+      docId: string;
+      targetFolderPath: string;
+      newFileName?: string;
+    }
+  ) =>
+    req<{ ok: boolean; document: CaseDocument }>(`/api/cases/${encodeURIComponent(caseId)}/archive/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  revertArchiveBatch: (caseId: string, batchId: string, messageId?: string) =>
+    req<{ ok: boolean; revertedCount: number }>(`/api/cases/${encodeURIComponent(caseId)}/archive/revert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batchId, messageId })
+    }),
+  dismissIngestedDocuments: (caseId: string, payload: { docIds: string[]; messageId: string }) =>
+    req<{ ok: boolean; removedCount: number }>(`/api/cases/${encodeURIComponent(caseId)}/archive/dismiss`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+};

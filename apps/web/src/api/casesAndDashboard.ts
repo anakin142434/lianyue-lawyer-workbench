@@ -1,0 +1,394 @@
+import type {
+  BusinessControlSourceInfo,
+  BusinessControlSyncResult,
+  BulkDismissResult,
+  CaseBusinessCategory,
+  CaseDismissal,
+  CaseDismissalMarkerBackfillResult,
+  CaseDocument,
+  CaseProfile,
+  CaseWorkStatus,
+  CaseCommandRoute,
+  ContractReviewCandidate,
+  ContractReviewCleanupResult,
+  CaseSummary,
+  DashboardData,
+  DeadlineRecord,
+  DeadlineParseResult,
+  DeadlineEditInput,
+  DeadlineDeleteResult,
+  FolderPickerEntry,
+  IncrementalScanConfig,
+  IncrementalScanCandidate,
+  IncrementalScanStatus,
+  LitigationTemplateKey,
+  LocalScanCounts,
+  LocalScanSummary,
+  PartyInfo,
+  PartyPosition,
+  ApplyNutstoreRootsResult,
+  NutstoreRootDiscovery,
+  PortableMetadataExportResult,
+  PortableMetadataRebuildResult,
+  SuspectCaseAudit,
+  ScannedCaseItem
+} from '@litigation/shared';
+import type { BulkUpdateCaseWorkStatusResult } from '../bulkCaseActions';
+import { req } from './client';
+
+/** 模块 2：案件扫描与管理（台账 CRUD、跨机元数据、排除清理、总控同步、首页看板、期限与本地/增量扫描）。 */
+export const casesAndDashboardApi = {
+  // Cases
+  listCases: () => req<{ cases: CaseSummary[] }>('/api/cases'),
+  reconcileCases: () =>
+    req<{
+      checkedCount: number;
+      removed: Array<{ id: string; name: string; rootPath: string }>;
+      preservedWithoutPath: Array<{ id: string; name: string; rootPath: string; portableId: string }>;
+      unmountedSkipped: number;
+      cases: CaseSummary[];
+    }>('/api/cases/reconcile', { method: 'POST' }),
+  exportCaseMetadata: (payload: { dryRun?: boolean; caseIds?: string[] } = {}) =>
+    req<PortableMetadataExportResult>('/api/cases/metadata/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  rebuildCaseMetadata: (payload: { dryRun?: boolean; roots?: string[] } = {}) =>
+    req<PortableMetadataRebuildResult>('/api/cases/metadata/rebuild', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  listContractReviewCandidates: () =>
+    req<{ items: ContractReviewCandidate[] }>('/api/cases/contract-review/candidates'),
+  cleanupContractReviewCases: (payload: { dryRun?: boolean } = {}) =>
+    req<ContractReviewCleanupResult>('/api/cases/contract-review/cleanup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  createCase: (payload: {
+    operationId: string;
+    caseName: string;
+    caseNumber?: string;
+    court?: string;
+    causeOfAction?: string;
+    stage?: string;
+    attorney?: string;
+    ourPosition?: PartyPosition;
+    businessCategory?: CaseBusinessCategory;
+    parentDir?: string;
+    ourParties?: PartyInfo[];
+    opponentParties?: PartyInfo[];
+    templateKey?: LitigationTemplateKey;
+    autoArchiveThreshold?: number;
+    notes?: string;
+  }) =>
+    req<{ profile: CaseProfile; rootPath: string }>('/api/cases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  createDemoCase: () => req<{ profile: CaseProfile; rootPath: string }>('/api/cases/demo', { method: 'POST' }),
+  getCase: (caseId: string) =>
+    req<{ profile: CaseProfile; rootPath: string; documents: CaseDocument[] }>(`/api/cases/${encodeURIComponent(caseId)}`),
+  updateCaseProfile: (caseId: string, patch: Partial<CaseProfile>) =>
+    req<{ profile: CaseProfile }>(`/api/cases/${encodeURIComponent(caseId)}/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    }),
+  updateCaseWorkStatus: (caseId: string, workStatus: CaseWorkStatus) =>
+    req<{ profile: CaseProfile; rootPath: string }>(`/api/cases/${encodeURIComponent(caseId)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workStatus })
+    }),
+  bulkCloseCases: (caseIds: string[]) =>
+    req<BulkUpdateCaseWorkStatusResult>('/api/cases/bulk-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ caseIds, workStatus: 'pending_archive' })
+    }),
+
+  excludeCase: (caseId: string, excluded: boolean) =>
+    req<{ profile: CaseProfile }>(`/api/cases/${encodeURIComponent(caseId)}/exclude`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ excluded })
+    }),
+  deleteCase: (caseId: string) =>
+    req<{ ok: boolean }>(`/api/cases/${encodeURIComponent(caseId)}`, { method: 'DELETE' }),
+  // 人工确认「这不是案件」：只删平台登记，物理文件夹零改动
+  dismissCase: (caseId: string) =>
+    req<{
+      ok: boolean;
+      caseId: string;
+      caseName: string;
+      rootPath: string;
+      documentCount: number;
+      physicalFilesUntouched: true;
+    }>(`/api/cases/${encodeURIComponent(caseId)}/dismiss`, { method: 'POST' }),
+  listCaseDismissals: () => req<CaseDismissal[]>('/api/case-dismissals'),
+  writePortableDismissalMarkers: (payload: { dryRun?: boolean } = {}) =>
+    req<CaseDismissalMarkerBackfillResult>('/api/case-dismissals/write-portable-markers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  restoreCaseDismissal: (id: string) =>
+    req<{ ok: boolean; caseId: string; caseName: string; rootPath: string; existed: boolean }>(
+      '/api/case-dismissals/restore',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }
+    ),
+  removeCaseDismissal: (id: string) =>
+    req<{ ok: boolean; removed: CaseDismissal }>('/api/case-dismissals/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    }),
+  auditSuspectCases: () => req<SuspectCaseAudit>('/api/case-audit/suspects'),
+  bulkDismissCases: (caseIds: string[]) =>
+    req<BulkDismissResult>('/api/case-audit/bulk-dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ caseIds })
+    }),
+
+  // Global dashboard, matter deadlines and persisted task runs.
+  getDashboard: () => req<DashboardData>('/api/dashboard'),
+  routeCaseCommand: (caseId: string, command: string) => req<CaseCommandRoute>(`/api/cases/${encodeURIComponent(caseId)}/route-command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command })
+  }),
+  parseDeadlineCommand: (caseId: string, command: string) => req<DeadlineParseResult>(`/api/cases/${encodeURIComponent(caseId)}/deadlines/parse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command })
+  }),
+  listDeadlines: (caseId: string, includeClosed = true) =>
+    req<{ shared?:boolean; deadlines: DeadlineRecord[] }>(`/api/cases/${encodeURIComponent(caseId)}/deadlines?includeClosed=${includeClosed}`),
+  createDeadline: (caseId: string, payload: {
+    eventType: string;
+    title: string;
+    eventDate: string;
+    eventTime?: string;
+    place?: string;
+    owner?: string;
+    notes?: string;
+    sourceDocId?: string;
+    operationId?: string;
+    remindBeforeDays?: number[];
+    propertySummary?: string;
+    preservationCourt?: string;
+    relatedDeadlineId?: string;
+  }) => req<{ deadline: DeadlineRecord }>(`/api/cases/${encodeURIComponent(caseId)}/deadlines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }),
+  bindLedger: (id:string) => req<{ok:boolean}>(`/api/cases/${encodeURIComponent(id)}/bind-ledger`,{method:'POST'}),
+  rescheduleDeadline: (id:string,date:string,time:string,expected:string) =>
+    req<{deadline:DeadlineRecord}>(`/api/deadlines/${encodeURIComponent(id)}/reschedule`, {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({date,time,expected})}),
+  updateDeadline: (deadlineId: string, payload: { status: 'pending' | 'done' | 'cancelled'; result?: string; expectedUpdatedAt: string }) =>
+    req<{ deadline: DeadlineRecord }>(`/api/deadlines/${encodeURIComponent(deadlineId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  editDeadline: (deadlineId: string, payload: DeadlineEditInput) =>
+    req<{ deadline: DeadlineRecord }>(`/api/deadlines/${encodeURIComponent(deadlineId)}/details`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  deleteDeadline: (deadlineId: string, payload: { expectedUpdatedAt: string }) =>
+    req<DeadlineDeleteResult>(`/api/deadlines/${encodeURIComponent(deadlineId)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  completeDeadline: (deadlineId: string, payload: {
+    expectedUpdatedAt: string;
+    result?: string;
+    next?: {
+      eventType: string;
+      title: string;
+      eventDate: string;
+      eventTime?: string;
+      place?: string;
+      owner?: string;
+      notes?: string;
+      remindBeforeDays?: number[];
+      propertySummary?: string;
+      preservationCourt?: string;
+      relatedDeadlineId?: string;
+    };
+  }) => req<{ completed: DeadlineRecord; next?: DeadlineRecord }>(`/api/deadlines/${encodeURIComponent(deadlineId)}/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }),
+  listBusinessControlSources: () =>
+    req<{ sources: BusinessControlSourceInfo[] }>('/api/sync/business-control/sources'),
+  previewBusinessControlSync: (payload: { sourcePath: string; caseOverrides?: Record<string, string>; includePast?: boolean }) =>
+    req<BusinessControlSyncResult>('/api/sync/business-control/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  applyBusinessControlSync: (payload: { sourcePath: string; previewFingerprint: string; caseOverrides?: Record<string, string>; includePast?: boolean }) =>
+    req<BusinessControlSyncResult>('/api/sync/business-control/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+
+  // AI Local Case Scanner (pure AI hierarchy & 4-category recognition)
+  getNutstoreRoots: () => req<NutstoreRootDiscovery>('/api/scan/nutstore-roots'),
+  applyNutstoreRoots: () => req<ApplyNutstoreRootsResult>('/api/scan/nutstore-roots/apply', { method: 'POST' }),
+  getIncrementalScanStatus: () => req<IncrementalScanStatus>('/api/scan/incremental/status'),
+  updateIncrementalScanConfig: (patch: Partial<IncrementalScanConfig>) =>
+    req<IncrementalScanStatus>('/api/scan/incremental/config', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+    }),
+  checkIncrementalScan: () => req<IncrementalScanStatus>('/api/scan/incremental/check', { method: 'POST' }),
+  listIncrementalScanCandidates: () => req<{ items: IncrementalScanCandidate[] }>('/api/scan/incremental/candidates'),
+  ignoreIncrementalScanCandidates: (ids: string[]) => req<IncrementalScanStatus>('/api/scan/incremental/ignore', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids })
+  }),
+  browseFolders: (directory?: string) =>
+    req<{current: string; parent: string | null; folders: FolderPickerEntry[]}>('/api/scan/folders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({directory})
+    }),
+  createLocalFolder: (directory: string, name: string) =>
+    req<{ folder: { name: string; path: string } }>('/api/scan/folders/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory, name })
+    }),
+  createCaseFolder: (caseId: string, parentRelPath: string, name: string) =>
+    req<{ folder: { name: string; relPath: string } }>(`/api/cases/${encodeURIComponent(caseId)}/folders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parentRelPath, name })
+    }),
+  revealLocalPath: (targetPath: string) =>
+    req<{ ok: boolean }>('/api/scan/reveal-path', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetPath })
+    }),
+  registerScannedCases: (
+    items: Array<{
+      absPath: string;
+      caseName: string;
+      category: CaseBusinessCategory;
+      caseNumber?: string;
+      court?: string;
+      parentProject?: string;
+      reason?: string;
+      closed?: boolean;
+      manualOverride?: boolean;
+    }>
+  ) =>
+    req<{
+      registeredCount: number;
+      skippedCount: number;
+      failedCount: number;
+      results: Array<{
+        absPath: string;
+        caseId: string;
+        caseName: string;
+        existed: boolean;
+        status: 'registered' | 'existing' | 'failed';
+        error?: string;
+        overrodeExclusion?: boolean;
+      }>;
+      warning?: string;
+    }>('/api/scan/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items })
+    }),
+  streamLocalCaseScan: async (
+    payload: { rootPath?: string; maxDepth?: number; fullDisk?: boolean; extraRoots?: string[] },
+    handlers: {
+      onStatus?: (data: { message: string; modelLabel?: string; depth?: number; inspectedDirs?: number }) => void;
+      onBatchResult?: (data: {
+        cases: ScannedCaseItem[];
+        counts: LocalScanCounts;
+        inspectedDirs: number;
+        llmRounds: number;
+      }) => void;
+      onDone?: (summary: LocalScanSummary) => void;
+      onError?: (err: string, meta?: { incomplete?: boolean }) => void;
+    },
+    signal?: AbortSignal
+  ) => {
+    let terminal = false;
+    let errorReported = false;
+    const reportError = (message: string, meta?: { incomplete?: boolean }) => {
+      if (errorReported) return;
+      errorReported = true;
+      handlers.onError?.(message, meta);
+    };
+    try {
+      const res = await fetch('/api/scan/local-cases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Litigation-Workbench': '1' },
+        body: JSON.stringify(payload),
+        signal
+      });
+      if (!res.ok || !res.body) {
+        reportError((await res.text()) || `扫描请求失败（${res.status}）`);
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        if (signal?.aborted) break;
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const part of parts) {
+          if (signal?.aborted || terminal) break;
+          const lines = part.split('\n');
+          let eventName = 'message';
+          let dataStr = '';
+          for (const line of lines) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (eventName === 'status') handlers.onStatus?.(parsed);
+            else if (eventName === 'batch_result') handlers.onBatchResult?.(parsed);
+            else if (eventName === 'done') {
+              terminal = true;
+              handlers.onDone?.(parsed.summary);
+            } else if (eventName === 'error') {
+              terminal = true;
+              reportError(parsed.message || parsed.error || '扫描失败');
+            }
+          } catch {
+            // An incomplete frame without a terminal event is rejected at EOF.
+          }
+        }
+      }
+      if (!terminal && !signal?.aborted) {
+        reportError('扫描结果不完整：连接已结束但未收到 done/error 终态；现有候选不得直接登记，请重新扫描', { incomplete: true });
+      }
+    } catch (error) {
+      if (signal?.aborted) return;
+      reportError(error instanceof Error ? error.message : String(error));
+    }
+  }
+};

@@ -44,11 +44,12 @@ test('deadline operation id is idempotent', () => {
 });
 
 test('待办可修改、版本冲突拦截，删除后同庭期重复副本不再显示', () => {
-  const input = { caseId, eventType: '开庭', title: '重复导入开庭', eventDate: '2026-12-10', eventTime: '14:00', operationId: 'edit-delete-a' };
+  const futureDate = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const input = { caseId, eventType: '开庭', title: '重复导入开庭', eventDate: futureDate, eventTime: '14:00', operationId: 'edit-delete-a' };
   const first = createDeadline(input);
   const duplicate = createDeadline({ ...input, operationId: 'edit-delete-b', place: '另一来源写法' });
   assert.equal(duplicate.id, first.id);
-  assert.equal(getDashboardData().hearingSchedule?.filter(item => item.caseId === caseId && item.eventDate === '2026-12-10').length, 1);
+  assert.equal(getDashboardData().hearingSchedule?.filter(item => item.caseId === caseId && item.eventDate === futureDate).length, 1);
   const edited = editDeadline(first.id, { expectedUpdatedAt: first.updatedAt, title: '律师修改后的开庭', place: '人工修正地点' });
   assert.equal(edited.locallyEdited, true);
   assert.equal(edited.title, '律师修改后的开庭');
