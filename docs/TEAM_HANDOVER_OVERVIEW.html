@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>连越律师工作台 · 同事接手与双人协作概览（v0.129）</title>
+  <style>
+    :root {
+      --navy: #17243a;
+      --navy-soft: #253654;
+      --crimson: #a61e3c;
+      --crimson-hover: #8d1732;
+      --crimson-bg: #fdf2f4;
+      --crimson-border: #f2ccd4;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #e2e6ed;
+      --text: #1e293b;
+      --muted: #64748b;
+      --ok: #15803d;
+      --ok-bg: #f0fdf4;
+      --ok-border: #bbf7d0;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --blue: #1d4ed8;
+      --blue-bg: #eff6ff;
+      --blue-border: #bfdbfe;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      font-size: 14px;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      width: 10px;
+      height: 28px;
+      border-radius: 3px;
+      background: var(--crimson);
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--navy);
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--navy);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .nav-links a:hover {
+      background: var(--crimson-bg);
+      color: var(--crimson);
+      border-color: var(--crimson-border);
+    }
+
+    /* Container */
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #17243a 0%, #243756 100%);
+      color: #fff;
+      border-radius: 14px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 25px rgba(23, 36, 58, 0.12);
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: #cbd5e1;
+      max-width: 760px;
+      font-size: 14px;
+    }
+    .version-pill {
+      background: rgba(166, 30, 60, 0.9);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 22px;
+    }
+    .stat-box {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stat-label {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    .stat-val {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f8fafc;
+      font-family: var(--mono);
+      word-break: break-all;
+    }
+
+    /* Sections */
+    .section {
+      margin-bottom: 28px;
+      scroll-margin-top: 72px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .section-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-title .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--crimson);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .section-desc {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    /* Alert Banner */
+    .alert {
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      border: 1px solid;
+    }
+    .alert-danger {
+      background: var(--crimson-bg);
+      border-color: var(--crimson-border);
+      color: #7f1d1d;
+    }
+    .alert-ok {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: #14532d;
+    }
+    .alert-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: #78350f;
+    }
+
+    /* Prompt / Code copy blocks */
+    .prompt-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #1e293b;
+      margin-top: 10px;
+    }
+    .prompt-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 14px;
+      background: #1e293b;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .prompt-body {
+      margin: 0;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .btn-copy {
+      background: var(--crimson);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-copy:hover { background: var(--crimson-hover); }
+    .btn-copy.copied { background: var(--ok); }
+
+    /* Filter Pills */
+    .filter-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--navy);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+
+    /* Module Cards */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 14px;
+    }
+    .mod-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+    .mod-card:hover {
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+    }
+    .mod-card.hidden { display: none; }
+    .mod-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .mod-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--navy);
+      margin: 0;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid;
+    }
+    .tag-a { background: var(--blue-bg); color: var(--blue); border-color: var(--blue-border); }
+    .tag-b { background: var(--crimson-bg); color: var(--crimson); border-color: var(--crimson-border); }
+    .tag-shared { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+    .tag-done { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+    .tag-new { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+    .mod-desc {
+      margin: 0;
+      font-size: 13px;
+      color: #334155;
+    }
+    .mod-meta {
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px dashed var(--border);
+      padding-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .code-inline {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Interactive Prompt Builder */
+    .builder-controls {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 720px) {
+      .builder-controls { grid-template-columns: 1fr; }
+    }
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+    .input, .select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: var(--sans);
+      background: #fff;
+    }
+
+    /* Rules Table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      vertical-align: top;
+    }
+    th {
+      background: #f8fafc;
+      color: var(--navy);
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .step-list {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 960px) {
+      .step-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .step-item {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .step-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--crimson);
+      background: var(--crimson-bg);
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+    .step-item h4 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--navy);
+    }
+    .step-item p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .footer {
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge"></div>
+        <div>
+          <div class="brand-title">连越律师工作台 · 同事接手概览</div>
+          <div class="brand-sub">面向无传统开发经验协作者的 AI 并行开发作战图</div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="#setup">5分钟搭环境</a>
+        <a href="#modules">8+1 模块地图</a>
+        <a href="#workflow">日常4步与口令</a>
+        <a href="#nutstore">坚果云防冲突</a>
+        <a href="#docs">必读文件清单</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-top">
+        <div>
+          <h1>欢迎接手：现在可以直接各自开分支用 AI 并行开发</h1>
+          <p>
+            仓库已完成第一阶段地基拆分：后端巨型路由已拆为 9 个独立文件，前端 API 已模块化，坚果云防冲突守卫已上线。
+            你不需要懂复杂代码，只需认领自己的模块，照着本页的「4 步工作法」和「一键复制口令」指挥 AI 即可。
+          </p>
+        </div>
+        <div class="version-pill">当前基准版本：v0.129</div>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-box">
+          <div class="stat-label">GitHub 远端仓库</div>
+          <div class="stat-val">jvjungo-beep/lianyue-lawyer-workbench</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">本地服务访问地址</div>
+          <div class="stat-val">http://127.0.0.1:3090</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">核心技术栈</div>
+          <div class="stat-val">React + Fastify + SQLite + dsh + PRO 4000</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">基准自动化测试门禁</div>
+          <div class="stat-val">504 后端 + 84 前端 + 4 MCP + 121 生成器</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: Setup -->
+    <section id="setup" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title"><span class="num">1</span>5 分钟首次搭环境（仅做一次）</h2>
+          <p class="section-desc">克隆仓库后，在你的电脑上用 AI 编程工具（Claude Code / Cursor / Codex / Antigravity）打开项目目录。</p>
+        </div>
+      </div>
+
+      <div class="alert alert-danger">
+        <strong>最关键一条：你的单人主数据库必须放在你电脑的「本机非同步目录」（例如 ~/LitigationHarnessData）！</strong><br />
+        绝对不要把工作台主存储目录（<code>.litigation-harness.db</code>）设到任何坚果云共享文件夹里，否则两个人同时打开会直接引发 SQLite 坏库、锁死与 API Key 互相覆盖。
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>第 1 步：把这句话发给 AI 自动初始化环境</h3>
+          <p style="margin:0;color:var(--muted);font-size:13px;">AI 会自动拉取最新代码、安装依赖、编译并启动本地 3090 服务。</p>
+          <div class="prompt-box">
+            <div class="prompt-header">
+              <span>首次部署口令</span>
+              <button class="btn-copy" onclick="copyText('prompt-init', this)">复制口令</button>
+            </div>
+            <pre id="prompt-init" class="prompt-body">请帮我拉取 origin/main 最新代码（确认在 v0.129 或更新版本），执行 pnpm install 和 pnpm build；
+确认本机工作台存储目录使用本机非同步目录（如 ~/LitigationHarnessData，严禁指向任何坚果云同步目录）；
+确认无误后启动本地 3090 服务并核对 /api/health。</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>第 2 步：打开浏览器完成 3 项个人设置</h3>
+          <p style="margin:0 0 10px;color:var(--muted);font-size:13px;">启动成功后访问 <span class="code-inline">http://127.0.0.1:3090</span>，点击右上角 <strong>「设置」</strong>：</p>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;">
+            <li><strong>个人密钥</strong>：填入<strong>你自己的</strong>千问 / DeepSeek / MinerU Key（密钥只存在你本机，不随团队同步）。</li>
+            <li><strong>我的署名</strong>：在「我的署名」中选择你自己的律师姓名，用于工作日志署名。</li>
+            <li><strong>团队待办 / 日志目录</strong>：如需参与团队协作，绑定你本机上的坚果云同步目录与操作人身份。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: 8+1 Modules -->
+    <section id="modules" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title"><span class="num">2</span>8 + 1 模块全景地图与双方分工</h2>
+          <p class="section-desc">按「流转协同线（成员 A）」与「文本生产线（成员 B）」垂直切分，同一时间同一模块只由一人修改。</p>
+        </div>
+        <div class="filter-bar">
+          <button class="filter-btn active" onclick="filterModules('all', this)">全部 (9)</button>
+          <button class="filter-btn" onclick="filterModules('A', this)">成员 A：流转与协同 (1,2,3,8)</button>
+          <button class="filter-btn" onclick="filterModules('B', this)">成员 B：审查与制文 (4,5,6,7)</button>
+          <button class="filter-btn" onclick="filterModules('shared', this)">Layer 0：共享底座</button>
+        </div>
+      </div>
+
+      <div class="module-grid">
+        <div class="mod-card" data-owner="shared">
+          <div class="mod-top">
+            <h3 class="mod-name">Layer 0 · 共享底座</h3>
+            <span class="tag tag-shared">共同遵守</span>
+          </div>
+          <p class="mod-desc">数据库迁移、本机私有配置、坚果云防冲突守卫、AI 内核（dsh）、高危审批闸门、文档解析与 SuperDoc 预览编辑。</p>
+          <div class="mod-meta">
+            <div>路由：<span class="code-inline">apps/server/src/routes/system.ts</span></div>
+            <div>核心：<span class="code-inline">db.ts</span> <span class="code-inline">config.ts</span> <span class="code-inline">nutstoreGuard.ts</span> <span class="code-inline">dshBridge.ts</span></div>
+            <div>纪律：改 <span class="code-inline">db.ts</span> 只允许末尾增量建表，不改他人旧字段。</div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="A">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 1 · 信息和材料入口</h3>
+            <div><span class="tag tag-a">成员 A</span> <span class="tag tag-done">已上线</span></div>
+          </div>
+          <p class="mod-desc">微信 ClawBot 通道、法院短信自动下载、网页收件箱拖入、智能推荐案卷归属目录、暂存与未立项待办。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/intake.ts</span> · <span class="code-inline">intakeEngine.ts</span> · <span class="code-inline">wechatChannel/*</span></div>
+            <div>前端：<span class="code-inline">api/intake.ts</span> · <span class="code-inline">GlobalIntakeModal.tsx</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="A">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 2 · 案件扫描与管理</h3>
+            <div><span class="tag tag-a">成员 A</span> <span class="tag tag-done">已上线</span></div>
+          </div>
+          <p class="mod-desc">坚果云/本机文件夹扫描、增量检查、排除同步根、业务总控同步、案件台账状态（在办/结案/移出）与首页排期看板。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/casesAndDashboard.ts</span> · <span class="code-inline">caseManager.ts</span></div>
+            <div>前端：<span class="code-inline">api/casesAndDashboard.ts</span> · <span class="code-inline">TodayDashboard.tsx</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="A">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 3 · 团队办案日志与多用户任务</h3>
+            <div><span class="tag tag-a">成员 A</span> <span class="tag tag-new">下阶段升级 .md</span></div>
+          </div>
+          <p class="mod-desc">每日工作日志拆解与案件归口推荐、单案「待办与日志」双栏、多用户任务分栏、客户日志导出。待升级为成员目录 Append-Only <span class="code-inline">.md</span> 日志。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/teamCollab.ts</span> · <span class="code-inline">caseLogService.ts</span> · <span class="code-inline">teamTodoService.ts</span></div>
+            <div>前端：<span class="code-inline">api/teamCollab.ts</span> · <span class="code-inline">DailyCaseLog.tsx</span> · <span class="code-inline">TeamTodoPanel.tsx</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="B">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 4 · 合同审查（主页面独立板块）</h3>
+            <div><span class="tag tag-b">成员 B</span> <span class="tag tag-new">已预留骨架</span></div>
+          </div>
+          <p class="mod-desc">顶栏独立「合同审查」主视图 + 首页快捷卡片；支持匹配常顾项目、正式案件与未委托「临时项目（可一键转正）」；输出批注修订版 DOCX + SuperDoc 微调。<strong>严禁入 cases 表。</strong></p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/contractReview.ts</span> · <span class="code-inline">modules/contractReview/</span></div>
+            <div>前端：<span class="code-inline">api/contractReview.ts</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="B">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 5 · 程序性材料生成</h3>
+            <div><span class="tag tag-b">成员 B</span> <span class="tag tag-done">已上线</span></div>
+          </div>
+          <p class="mod-desc">委托代理合同、授权委托书、律师事务所函、会见信、风险告知等强格式文书生成与律师名册维护（金助理默认冻结）。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/retainer.ts</span> · <span class="code-inline">retainerService.ts</span> · <span class="code-inline">lawyerService.ts</span></div>
+            <div>前端：<span class="code-inline">api/retainer.ts</span> · <span class="code-inline">CaseIntakeWizard.tsx</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="B">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 6 · 案卷梳理</h3>
+            <div><span class="tag tag-b">成员 B</span> <span class="tag tag-new">含待建事实底座</span></div>
+          </div>
+          <p class="mod-desc">PRO 4000 增量 OCR、刑事阅卷、证据清单导出、庭前准备；下一步沉淀「时间轴 + 法律主体 + 法律关系」结构化事实底座（每条带文件页码出处）。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/caseAnalysis.ts</span> · <span class="code-inline">modules/caseAnalysis/</span> · <span class="code-inline">caseOcrService.ts</span></div>
+            <div>前端：<span class="code-inline">api/caseAnalysis.ts</span> · <span class="code-inline">CriminalReviewPanel.tsx</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="B">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 7 · 部分法律文书起草</h3>
+            <div><span class="tag tag-b">成员 B</span> <span class="tag tag-new">已预留骨架</span></div>
+          </div>
+          <p class="mod-desc">律师函、延期审理申请书、财产保全申请书、异议/情况说明等；强制读取模块 6 已核验事实 + 模板套版 + 右栏 SuperDoc 微调。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/drafting.ts</span> · <span class="code-inline">modules/drafting/</span></div>
+          </div>
+        </div>
+
+        <div class="mod-card" data-owner="A">
+          <div class="mod-top">
+            <h3 class="mod-name">模块 8 · 归档与知识沉淀入库</h3>
+            <div><span class="tag tag-a">成员 A</span> <span class="tag tag-new">已预留骨架</span></div>
+          </div>
+          <p class="mod-desc">结案归档质检清单（缺漏提醒、客户日志导出、标记结案），以及与单案坚果云目录物理隔离的跨案脱敏规则/范本/复盘知识库。</p>
+          <div class="mod-meta">
+            <div>后端：<span class="code-inline">routes/archiveAndKnowledge.ts</span> · <span class="code-inline">modules/archiveAndKnowledge/</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Daily 4-Step Workflow & Prompt Builder -->
+    <section id="workflow" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title"><span class="num">3</span>日常开发固定 4 步 & AI 一键口令</h2>
+          <p class="section-desc">绝不同时在 main 上直接改代码：先开分支写完测试绿了，再合回 main 顺延版本号推送。</p>
+        </div>
+      </div>
+
+      <div class="step-list">
+        <div class="step-item">
+          <span class="step-badge">第 1 步</span>
+          <h4>同步 main 并建分支</h4>
+          <p>每次开工拉最新 <span class="code-inline">origin/main</span>，切出 <span class="code-inline">feat/xxx</span> 分支。分支里不写版本号与交接文档。</p>
+        </div>
+        <div class="step-item">
+          <span class="step-badge">第 2 步</span>
+          <h4>带边界约束派活 AI</h4>
+          <p>用下方生成器拼好模块约束开场白，让 AI 只改对应目录、守住坚果云红线并跑全测。</p>
+        </div>
+        <div class="step-item">
+          <span class="step-badge">第 3 步</span>
+          <h4>本机 3090 亲自验收</h4>
+          <p>构建测试全绿后，让 AI 重启你电脑上的 3090 服务，在浏览器里实操验证。</p>
+        </div>
+        <div class="step-item">
+          <span class="step-badge">第 4 步</span>
+          <h4>合回 main 顺延发版</h4>
+          <p>验收通过再合并回 <span class="code-inline">main</span>，顺延版本号、写交接文档、打 tag 并推送远端。</p>
+        </div>
+      </div>
+
+      <!-- Interactive Prompt Generator -->
+      <div class="card" style="margin-bottom:16px;">
+        <h3>第 2 步专属：AI 派活开场白生成器（选好模块直接复制）</h3>
+        <div class="builder-controls">
+          <div>
+            <label class="field-label" for="mod-select">选择本次开发的模块</label>
+            <select id="mod-select" class="select" onchange="updateTaskPrompt()">
+              <option value="模块 4 合同审查">模块 4 · 合同审查（成员 B）</option>
+              <option value="模块 3 团队办案日志与多用户任务">模块 3 · 团队办案日志与多用户任务（成员 A）</option>
+              <option value="模块 1 信息和材料入口">模块 1 · 信息和材料入口（成员 A）</option>
+              <option value="模块 2 案件扫描与管理">模块 2 · 案件扫描与管理（成员 A）</option>
+              <option value="模块 5 程序性材料生成">模块 5 · 程序性材料生成（成员 B）</option>
+              <option value="模块 6 案卷梳理">模块 6 · 案卷梳理（成员 B）</option>
+              <option value="模块 7 部分法律文书起草">模块 7 · 部分法律文书起草（成员 B）</option>
+              <option value="模块 8 归档与知识沉淀入库">模块 8 · 归档与知识沉淀入库（成员 A）</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="task-desc">简述这次要做什么功能 / 修什么问题</label>
+            <input id="task-desc" class="input" type="text" placeholder="例如：在主页面增加合同审查入口卡片，支持上传 DOCX 并关联临时项目" oninput="updateTaskPrompt()" />
+          </div>
+        </div>
+        <div class="prompt-box">
+          <div class="prompt-header">
+            <span>复制后直接发给你的 AI 助手</span>
+            <button class="btn-copy" onclick="copyText('prompt-task', this)">复制派活口令</button>
+          </div>
+          <pre id="prompt-task" class="prompt-body"></pre>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>第 1 步口令：开工建分支</h3>
+          <div class="prompt-box">
+            <div class="prompt-header">
+              <span>开分支口令（按实际功能改分支名）</span>
+              <button class="btn-copy" onclick="copyText('prompt-branch', this)">复制口令</button>
+            </div>
+            <pre id="prompt-branch" class="prompt-body">请先帮我拉取远端最新 origin/main 代码，然后基于 main 新建并切换到功能分支 feat/my-task。
+本轮先在这个分支里开发，不要提前占版本号、不要写 HANDOVER 交接文档，也不要直接推送到 main。</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>第 4 步口令：验收通过合回 main 发布</h3>
+          <div class="prompt-box">
+            <div class="prompt-header">
+              <span>合并发布口令</span>
+              <button class="btn-copy" onclick="copyText('prompt-merge', this)">复制口令</button>
+            </div>
+            <pre id="prompt-merge" class="prompt-body">这个功能我已验收通过，准备合回 main 上线。请严格按 docs/AI_WORK_DISCIPLINE.md 执行：
+1. 先拉取远端最新 origin/main 并合并进我当前分支（如有少量冲突按模块边界安全解决）；
+2. 重跑 pnpm build 和 pnpm test:all，确认全量通过；
+3. 切回 main 合并当前分支，查看最新版本号并顺延下一个版本号，新增 docs/handover/HANDOVER_vX.Y.md 并同步更新 docs/handover/README.md、CHANGELOG.md、README.md 和 AGENTS.md；
+4. 打上带中文说明的 annotated tag（vX.Y）并推送到 origin main --tags，核对远端同步成功；
+5. 重启我本机 3090 服务并核对 /api/health 和首页资源。</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Nutstore 8 Red Lines -->
+    <section id="nutstore" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title"><span class="num">4</span>坚果云防冲突 8 条红线与存储分层</h2>
+          <p class="section-desc">单人主数据库留在本机非同步目录；仅团队协同与最终交付物进坚果云，且全部走 Append-Only 协议。</p>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="alert alert-ok" style="margin-bottom:0;">
+          <strong>✅ 只放在本机非同步目录（如 ~/LitigationHarnessData / ~/.litigation-harness/）</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;line-height:1.75;">
+            <li>单人 SQLite 主库（<code>.litigation-harness.db</code> / <code>-wal</code> / <code>-shm</code>）</li>
+            <li>个人 API Key、模型档位、本机目录映射（权限 0600）</li>
+            <li>进程锁（<code>server.lock</code>）、<code>.dsh-runtime</code>、<code>.intake_staging</code></li>
+            <li>PRO 4000 OCR 中间缓存、合同审查草稿与解析文本</li>
+          </ul>
+        </div>
+        <div class="alert alert-warn" style="margin-bottom:0;">
+          <strong>☁️ 仅以下团队协同 / 成果物进入坚果云（必须过 nutstoreGuard）</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;line-height:1.75;">
+            <li><strong>团队办案日志</strong>：成员各自目录下的每条独立 <code>.md</code>（带 YAML Frontmatter）+ 变更事件小文件</li>
+            <li><strong>团队待办</strong>：<code>items/todo_*.json</code> + <code>events/&lt;todoId&gt;/event_*.json</code></li>
+            <li><strong>正式案卷交付物</strong>：确认归档的原件、委托手续 Word、最终交付版合同与起草文书</li>
+          </ul>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:90px;">红线编号</th>
+            <th style="width:220px;">风险点</th>
+            <th>强制工程规则（所有 AI 必须遵守）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>N1</strong></td><td>SQLite WAL 坏库</td><td>严禁把 <code>.litigation-harness.db</code> 放进坚果云目录；迁移前必须通过 <code>assertSafeLocalSqliteRoot</code> 拦截。</td></tr>
+          <tr><td><strong>N2</strong></td><td>个人 Key 泄露/互踩</td><td>API Key 与个人配置只存本机 <code>~/.litigation-harness/</code>，禁止写入共享目录或 Git。</td></tr>
+          <tr><td><strong>N3</strong></td><td>跨机进程锁死锁</td><td>进程锁 <code>server.lock</code> 严格保留本机状态目录，永不入坚果云。</td></tr>
+          <tr><td><strong>N4</strong></td><td>多人改同文件出冲突副本</td><td>坚果云团队数据一律 <strong>Append-Only</strong>（每条日志独立 <code>.md</code> 且只写本人目录；排他硬链接发布，绝不覆盖他人文件）。</td></tr>
+          <tr><td><strong>N5</strong></td><td>半同步与锁文件干扰</td><td>写盘走「隐藏 <code>.tmp</code> → <code>fsync</code> → 原子发布」；读取端过滤 <code>.*</code>、<code>~$*</code>、<code>.tmp</code> 与 <code>*冲突副本*</code>（冲突副本不自动删，上报提醒）。</td></tr>
+          <tr><td><strong>N6</strong></td><td>跨机绝对路径失效</td><td>坚果云共享文件严禁写 <code>/Users/xxx/...</code> 绝对路径；统一用 <code>portableCaseId</code>、相对路径与稳定 <code>memberUuid</code>。</td></tr>
+          <tr><td><strong>N7</strong></td><td>未挂载/离线误删登记</td><td>同步目录不可达时必须 <strong>Fail-Closed</strong>：标为 <code>degraded</code> 保留历史快照只读展示，绝不自动删案或删成员。</td></tr>
+          <tr><td><strong>N8</strong></td><td>NFC/NFD 差异与同步风暴</td><td>跨机人名/路径哈希前统一 <code>.normalize('NFC')</code>；缓存与草稿全留本机，防止拖垮同步客户端。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Section 5: Docs Index & Rescue -->
+    <section id="docs" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title"><span class="num">5</span>仓库必读文档与常见救场口令</h2>
+          <p class="section-desc">以下文档均已提交至 GitHub 仓库，拉取代码即可在本地打开或让 AI 阅读。</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>核心文档路径索引</h3>
+          <ul style="margin:4px 0 0;padding-left:18px;line-height:1.9;font-size:13px;">
+            <li><span class="code-inline">AGENTS.md</span> — 项目总接手指南与不可违背的安全/交付红线</li>
+            <li><span class="code-inline">docs/AI_WORK_DISCIPLINE.md</span> — <strong>AI 每次修订必读工作纪律</strong>（已设为 GitHub 常驻规范）</li>
+            <li><span class="code-inline">docs/architecture/modules.md</span> — 8+1 模块边界与跨模块数据契约</li>
+            <li><span class="code-inline">docs/TEAM_COLLAB_GUIDE.md</span> — 双人 + AI 并行开发完整操作指引</li>
+            <li><span class="code-inline">docs/handover/HANDOVER_v0.129.md</span> — 当前最新版交接文档</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>常见状况救场口令（遇到直接复制发给 AI）</h3>
+          <ul style="margin:4px 0 0;padding-left:18px;line-height:1.85;font-size:13px;">
+            <li><strong>同事刚发了新版本怎么同步：</strong>“请先把我当前分支改动本地提交，然后拉取 <code>origin/main</code> 合并进当前分支，跑 <code>pnpm build</code> 和 <code>pnpm test:all</code>。”</li>
+            <li><strong>AI 改坏了想退回刚才正常状态：</strong>“请查看最近 5 条 git 提交，把当前分支安全回退到改坏之前的那个提交（不要强制推送远端）。”</li>
+            <li><strong>怀疑坚果云里有冲突副本：</strong>“请只读检查我的坚果云同步目录里有没有 <code>*冲突副本*</code> 文件并列出清单，不要自动删除任何文件。”</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer">
+      连越律师工作台 · 内部双人 AI 协作接手概览（基于 v0.129 生成）· 本页面纯离线单文件，可直接发给同事在任意浏览器打开
+    </div>
+  </main>
+
+  <script>
+    function copyText(id, btn) {
+      const text = document.getElementById(id).textContent;
+      const done = () => {
+        const orig = btn.textContent;
+        btn.textContent = '已复制 ✓';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      cb();
+    }
+
+    function filterModules(owner, btn) {
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.mod-card').forEach(card => {
+        if (owner === 'all' || card.dataset.owner === owner) {
+          card.classList.remove('hidden');
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+    }
+
+    function updateTaskPrompt() {
+      const mod = document.getElementById('mod-select').value;
+      const desc = document.getElementById('task-desc').value.trim() || '【在这里详细写清楚你要做什么功能、页面长什么样、点击后发生什么】';
+      document.getElementById('prompt-task').textContent =
+`请先完整阅读 AGENTS.md、docs/AI_WORK_DISCIPLINE.md 和 docs/architecture/modules.md，并严格遵守其中全部纪律。
+本次任务仅属于【${mod}】：
+1. 请只修改该模块对应的 routes/、modules/、api/ 和新前端组件，严禁越界修改其他业务模块或搬动老 Service 文件路径；
+2. 如需改 db.ts，只能在末尾增量追加新表（CREATE TABLE IF NOT EXISTS）或可空字段；
+3. 凡涉及坚果云同步目录的读写，必须通过 nutstoreGuard.ts 遵守 8 条坚果云防冲突红线；
+4. 本次具体需求：${desc}
+5. 改完后运行 pnpm build 和 pnpm test:all 确认全绿，并在当前功能分支做本地提交。`;
+    }
+
+    updateTaskPrompt();
+  </script>
+</body>
+</html>
