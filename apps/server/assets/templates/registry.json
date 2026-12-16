@@ -1,0 +1,898 @@
+{
+  "schemaVersion": 1,
+  "registryVersion": "retainer-templates-v1",
+  "generatorVersion": "1",
+  "generatedAt": "2026-12-16",
+  "templates": [
+    {
+      "key": "个人-半风险/01民事委托代理合同.docx",
+      "profile": "个人-半风险",
+      "fileName": "01民事委托代理合同.docx",
+      "relativePath": "个人-半风险/01民事委托代理合同.docx",
+      "kind": "civil_contract",
+      "role": "民事委托代理合同",
+      "version": "v1",
+      "sha256": "36814412f8df6e4100b7b25025854df97a7f62b27be350ecf3be51fb5aa7be99",
+      "byteSize": 44668,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{DEFENDANT_CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_TEAM}}",
+        "{{UPFRONT_FEE}}",
+        "{{UPFRONT_FEE_SHORT}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "court",
+          "parties",
+          "partyType",
+          "upfrontFee",
+          "riskRate",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01民事委托代理合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-半风险/02民事授权委托书.docx",
+      "profile": "个人-半风险",
+      "fileName": "02民事授权委托书.docx",
+      "relativePath": "个人-半风险/02民事授权委托书.docx",
+      "kind": "civil_authorization",
+      "role": "授权委托书",
+      "version": "v1",
+      "sha256": "e744eeae3eb3854c42304ea9527839cc06a94b081b97c90954743621cad51c11",
+      "byteSize": 15015,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{PARTY_DETAILS}}",
+        "{{DEFENDANT_CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "partyType",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "02民事授权委托书.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-半风险/⭐当事人需提供的材料清单.docx",
+      "profile": "个人-半风险",
+      "fileName": "⭐当事人需提供的材料清单.docx",
+      "relativePath": "个人-半风险/⭐当事人需提供的材料清单.docx",
+      "kind": "client_checklist",
+      "role": "当事人需提供的材料清单",
+      "version": "v1",
+      "sha256": "3e4b898e04034d6262b2d7dc385903917608cc10aba8d519d2c7b97e3c8bcbb6",
+      "byteSize": 15647,
+      "requiredSlots": [
+        "{{CASE_LABEL}}",
+        "{{LAWYER_1_NAME}}",
+        "{{LAWYER_1_PHONE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "⭐当事人需提供的材料清单.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-半风险/04律师事务所函.docx",
+      "profile": "个人-半风险",
+      "fileName": "04律师事务所函.docx",
+      "relativePath": "个人-半风险/04律师事务所函.docx",
+      "kind": "law_firm_letter",
+      "role": "律师事务所函",
+      "version": "v1",
+      "sha256": "e7670d34838badd1a1dd903c36b3f2c5d72aaf29bcb3703ef66e7c7ba545ccb0",
+      "byteSize": 81582,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{CASE_FULL}}",
+        "{{COURT}}",
+        "{{FIRST_STAGE}}",
+        "{{LETTER_DATE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "court"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "04律师事务所函.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-固定/01民事委托代理合同.docx",
+      "profile": "个人-固定",
+      "fileName": "01民事委托代理合同.docx",
+      "relativePath": "个人-固定/01民事委托代理合同.docx",
+      "kind": "civil_contract",
+      "role": "民事委托代理合同",
+      "version": "v1",
+      "sha256": "bfc26bef7c3ee72c4ce20a4c047dd7e3e4a4f51a11cab0c862ad41f7d46fbafb",
+      "byteSize": 44412,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{DEFENDANT_CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_TEAM}}",
+        "{{UPFRONT_FEE}}",
+        "{{UPFRONT_FEE_SHORT}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "court",
+          "parties",
+          "partyType",
+          "upfrontFee",
+          "riskRate",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01民事委托代理合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-固定/02民事授权委托书.docx",
+      "profile": "个人-固定",
+      "fileName": "02民事授权委托书.docx",
+      "relativePath": "个人-固定/02民事授权委托书.docx",
+      "kind": "civil_authorization",
+      "role": "授权委托书",
+      "version": "v1",
+      "sha256": "bcfa1c5425669d8d6bf936b23b85ffa4f0fd6f106bb05c6e1526db727f12a176",
+      "byteSize": 14882,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{PARTY_DETAILS}}",
+        "{{DEFENDANT_CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "partyType",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "02民事授权委托书.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-固定/⭐当事人需提供的材料清单.docx",
+      "profile": "个人-固定",
+      "fileName": "⭐当事人需提供的材料清单.docx",
+      "relativePath": "个人-固定/⭐当事人需提供的材料清单.docx",
+      "kind": "client_checklist",
+      "role": "当事人需提供的材料清单",
+      "version": "v1",
+      "sha256": "da2ff2d8c283e7f902e723668e168ec7e6bd3e801a810e3245a0d945e6d196d5",
+      "byteSize": 15645,
+      "requiredSlots": [
+        "{{CASE_LABEL}}",
+        "{{LAWYER_1_NAME}}",
+        "{{LAWYER_1_PHONE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "⭐当事人需提供的材料清单.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "个人-固定/04律师事务所函.docx",
+      "profile": "个人-固定",
+      "fileName": "04律师事务所函.docx",
+      "relativePath": "个人-固定/04律师事务所函.docx",
+      "kind": "law_firm_letter",
+      "role": "律师事务所函",
+      "version": "v1",
+      "sha256": "0c3f9d1df4cacf0b634ede9539a6e8ef3a2ca1248ce43ddf507702b1d0f23f93",
+      "byteSize": 81765,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{CASE_FULL}}",
+        "{{COURT}}",
+        "{{FIRST_STAGE}}",
+        "{{LETTER_DATE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "court"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "04律师事务所函.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-半风险/01民事委托代理合同.docx",
+      "profile": "公司-半风险",
+      "fileName": "01民事委托代理合同.docx",
+      "relativePath": "公司-半风险/01民事委托代理合同.docx",
+      "kind": "civil_contract_org",
+      "role": "民事委托代理合同（组织）",
+      "version": "v1",
+      "sha256": "682edd0fdc2c930d6638a3f746afd0c6ecc6195d9b92f992050c5e78c1b9c04e",
+      "byteSize": 44314,
+      "requiredSlots": [],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "court",
+          "parties",
+          "partyType",
+          "upfrontFee",
+          "riskRate",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01民事委托代理合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-半风险/02民事授权委托书.docx",
+      "profile": "公司-半风险",
+      "fileName": "02民事授权委托书.docx",
+      "relativePath": "公司-半风险/02民事授权委托书.docx",
+      "kind": "civil_authorization_org",
+      "role": "民事授权委托书（组织）",
+      "version": "v1",
+      "sha256": "cd08995402335d93ee8af7b3befeb9719ac5b53f818cfa1b05f609fc9bab6640",
+      "byteSize": 14899,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{PARTY_DETAILS}}",
+        "{{DEFENDANT}}",
+        "{{CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "partyType",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "02民事授权委托书.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-半风险/03法定代表人身份证明.docx",
+      "profile": "公司-半风险",
+      "fileName": "03法定代表人身份证明.docx",
+      "relativePath": "公司-半风险/03法定代表人身份证明.docx",
+      "kind": "legal_rep_certificate",
+      "role": "法定代表人身份证明",
+      "version": "v1",
+      "sha256": "64114dd8ae8380bd20f562eb258ca4b9441b59970df15f24a7a20998c7dace2a",
+      "byteSize": 13312,
+      "requiredSlots": [
+        "{{PLAINTIFF}}",
+        "{{LEGAL_REP}}",
+        "{{LEGAL_REP_POSITION}}",
+        "{{CREDIT_CODE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "legalRep",
+          "legalRepPosition",
+          "creditCode"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "03法定代表人身份证明.docx",
+      "outputNamingRule": "通常同模板文件名；多组织当事人时逐人输出“03法定代表人身份证明（当事人名）.docx”；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-半风险/⭐贵公司需提供的材料清单.docx",
+      "profile": "公司-半风险",
+      "fileName": "⭐贵公司需提供的材料清单.docx",
+      "relativePath": "公司-半风险/⭐贵公司需提供的材料清单.docx",
+      "kind": "client_checklist_org",
+      "role": "客户公司需提供的材料清单",
+      "version": "v1",
+      "sha256": "8d93dcb67ba654202dedbab8ed5be2d25e33a9d8c301258b903c4602d82bc57e",
+      "byteSize": 16447,
+      "requiredSlots": [],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "⭐贵公司需提供的材料清单.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-半风险/05律师事务所函.docx",
+      "profile": "公司-半风险",
+      "fileName": "05律师事务所函.docx",
+      "relativePath": "公司-半风险/05律师事务所函.docx",
+      "kind": "law_firm_letter",
+      "role": "律师事务所函",
+      "version": "v1",
+      "sha256": "0cd47aec65e5bac7ed7aa1b5c8b316616f3cd3ec4f9953889091a8ad5b721bc4",
+      "byteSize": 81492,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{CASE_FULL}}",
+        "{{COURT}}",
+        "{{FIRST_STAGE}}",
+        "{{LETTER_DATE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "court"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "05律师事务所函.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-固定/01民事委托代理合同.docx",
+      "profile": "公司-固定",
+      "fileName": "01民事委托代理合同.docx",
+      "relativePath": "公司-固定/01民事委托代理合同.docx",
+      "kind": "civil_contract_org",
+      "role": "民事委托代理合同（组织）",
+      "version": "v1",
+      "sha256": "24195492122745ce9dbf25da2c0f2d4c3461f8daefccd87580b0d86d02e1dcbe",
+      "byteSize": 44123,
+      "requiredSlots": [],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "court",
+          "parties",
+          "partyType",
+          "upfrontFee",
+          "riskRate",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01民事委托代理合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-固定/02民事授权委托书.docx",
+      "profile": "公司-固定",
+      "fileName": "02民事授权委托书.docx",
+      "relativePath": "公司-固定/02民事授权委托书.docx",
+      "kind": "civil_authorization_org",
+      "role": "民事授权委托书（组织）",
+      "version": "v1",
+      "sha256": "7828ed5b9d981b5de0b5955ad1624ce3d4358043fef15dc354a4eabc885183aa",
+      "byteSize": 14898,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{PARTY_DETAILS}}",
+        "{{DEFENDANT}}",
+        "{{CAUSE}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "cause",
+          "stage"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "partyType",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "02民事授权委托书.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-固定/03法定代表人身份证明.docx",
+      "profile": "公司-固定",
+      "fileName": "03法定代表人身份证明.docx",
+      "relativePath": "公司-固定/03法定代表人身份证明.docx",
+      "kind": "legal_rep_certificate",
+      "role": "法定代表人身份证明",
+      "version": "v1",
+      "sha256": "64114dd8ae8380bd20f562eb258ca4b9441b59970df15f24a7a20998c7dace2a",
+      "byteSize": 13312,
+      "requiredSlots": [
+        "{{PLAINTIFF}}",
+        "{{LEGAL_REP}}",
+        "{{LEGAL_REP_POSITION}}",
+        "{{CREDIT_CODE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "legalRep",
+          "legalRepPosition",
+          "creditCode"
+        ],
+        "optional": [
+          "caseNo",
+          "parties",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "03法定代表人身份证明.docx",
+      "outputNamingRule": "通常同模板文件名；多组织当事人时逐人输出“03法定代表人身份证明（当事人名）.docx”；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-固定/⭐贵公司需提供的材料清单.docx",
+      "profile": "公司-固定",
+      "fileName": "⭐贵公司需提供的材料清单.docx",
+      "relativePath": "公司-固定/⭐贵公司需提供的材料清单.docx",
+      "kind": "client_checklist_org",
+      "role": "客户公司需提供的材料清单",
+      "version": "v1",
+      "sha256": "473f0923731433eb4726dc2ddf90c6bb7751cb50c4c378d4078b79706c7f1c07",
+      "byteSize": 16445,
+      "requiredSlots": [],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "legalRep",
+          "legalRepPosition",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "⭐贵公司需提供的材料清单.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "公司-固定/05律师事务所函.docx",
+      "profile": "公司-固定",
+      "fileName": "05律师事务所函.docx",
+      "relativePath": "公司-固定/05律师事务所函.docx",
+      "kind": "law_firm_letter",
+      "role": "律师事务所函",
+      "version": "v1",
+      "sha256": "e6f08af8c038fd23fbc64f2090b7a2cca794c3f87b53bc188c6a106ee1892194",
+      "byteSize": 81499,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{PLAINTIFF}}",
+        "{{CASE_FULL}}",
+        "{{COURT}}",
+        "{{FIRST_STAGE}}",
+        "{{LETTER_DATE}}",
+        "{{YEAR}}",
+        "{{LAWYER_1_NAME}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "court"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "cause",
+          "stage",
+          "feeType",
+          "feeAmount",
+          "feeDesc",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "05律师事务所函.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "刑事/01刑事辩护委托合同.docx",
+      "profile": "刑事",
+      "fileName": "01刑事辩护委托合同.docx",
+      "relativePath": "刑事/01刑事辩护委托合同.docx",
+      "kind": "criminal_contract",
+      "role": "刑事辩护委托合同",
+      "version": "v1",
+      "sha256": "0a79e1b8baed514cd7eeb5658dafb070d0ab1b6e6e99d127baa8d4219e1f7a9c",
+      "byteSize": 38123,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{CLIENT}}",
+        "{{DEFENDANT}}",
+        "{{CRIME}}",
+        "{{STAGE}}",
+        "{{YEAR}}",
+        "{{UPFRONT_FEE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "crime",
+          "stage",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "clientRelationship",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01刑事辩护委托合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "刑事/02刑事授权委托书.docx",
+      "profile": "刑事",
+      "fileName": "02刑事授权委托书.docx",
+      "relativePath": "刑事/02刑事授权委托书.docx",
+      "kind": "criminal_authorization",
+      "role": "刑事授权委托书",
+      "version": "v1",
+      "sha256": "4ddcbf68aa0eb1e9f70885068315727d8ff1a42e2d588e28c0244fccf27e3983",
+      "byteSize": 14640,
+      "requiredSlots": [
+        "{{CASE_NO}}",
+        "{{CLIENT}}",
+        "{{DEFENDANT}}",
+        "{{CRIME}}",
+        "{{STAGE_DESC}}",
+        "{{CLIENT_ID_NO}}",
+        "{{YEAR}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "crime",
+          "stage"
+        ],
+        "optional": [
+          "caseNo",
+          "clientIdNo",
+          "clientPhone",
+          "clientRelationship",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "02刑事授权委托书.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "刑事/⭐贵方需提供的材料清单.docx",
+      "profile": "刑事",
+      "fileName": "⭐贵方需提供的材料清单.docx",
+      "relativePath": "刑事/⭐贵方需提供的材料清单.docx",
+      "kind": "client_checklist_criminal",
+      "role": "刑事辩护需提供的材料清单",
+      "version": "v1",
+      "sha256": "24202288ec9e8d7ec930cfce7ca15abaf36294e7a16618d3f3808e302c1bcfef",
+      "byteSize": 16398,
+      "requiredSlots": [
+        "{{CASE_LABEL}}",
+        "{{LAWYER_1_NAME}}",
+        "{{LAWYER_1_PHONE}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff"
+        ],
+        "optional": [
+          "caseNo",
+          "defendant",
+          "crime",
+          "stage",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "⭐贵方需提供的材料清单.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "刑事/04会见信.docx",
+      "profile": "刑事",
+      "fileName": "04会见信.docx",
+      "relativePath": "刑事/04会见信.docx",
+      "kind": "meeting_letter",
+      "role": "会见信",
+      "version": "v1",
+      "sha256": "48cbe3bfb1e02b75cbf5c6fb12b6af1d7ccdb1b442c4a36c894d4f3f3e677d32",
+      "byteSize": 81572,
+      "requiredSlots": [
+        "{{DEFENDANT}}",
+        "{{CRIME}}",
+        "{{DETENTION}}",
+        "{{LAWYER_1_NAME}}",
+        "{{YEAR}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "defendant",
+          "crime"
+        ],
+        "optional": [
+          "detention",
+          "stage",
+          "caseNo",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "04会见信.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    },
+    {
+      "key": "常年法律顾问/01常年法律顾问服务合同.docx",
+      "profile": "常年法律顾问",
+      "fileName": "01常年法律顾问服务合同.docx",
+      "relativePath": "常年法律顾问/01常年法律顾问服务合同.docx",
+      "kind": "legal_counsel_contract",
+      "role": "常年法律顾问服务合同",
+      "version": "v1",
+      "sha256": "0ab3c3cbf28ce7b2b7eb08045a279f84bd2e65fbc79b6d75da4f83c4703e88fb",
+      "byteSize": 46543,
+      "requiredSlots": [
+        "{{CLIENT_NAME}}",
+        "{{COUNSEL_START_DATE}}",
+        "{{COUNSEL_END_DATE}}",
+        "{{COUNSEL_TERM}}",
+        "{{COUNSEL_FEE_UPPER}}",
+        "{{YEAR}}",
+        "{{LAWYER_TEAM}}"
+      ],
+      "fieldSchema": {
+        "required": [
+          "lawyerIds",
+          "caseType",
+          "plaintiff",
+          "counselStartDate",
+          "counselEndDate",
+          "counselTerm",
+          "feeAmount",
+          "feeDesc"
+        ],
+        "optional": [
+          "caseNo",
+          "targetDir"
+        ]
+      },
+      "defaultOutputFileName": "01常年法律顾问服务合同.docx",
+      "outputNamingRule": "同模板文件名；同名已存在时服务层追加（N）后缀，禁止覆盖",
+      "defaultArchiveDir": "01_基础信息与代理手续/01_委托合同与授权委托书"
+    }
+  ]
+}

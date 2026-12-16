@@ -814,6 +814,27 @@ export const RETAINER_DOCUMENT_KINDS = [
 
 export type RetainerDocumentKind = typeof RETAINER_DOCUMENT_KINDS[number];
 
+/**
+ * 委托文书中的单个当事人事实（逐人结构化，R-10）。
+ * 缺失的证件/身份字段在文书中留空占位，禁止用默认值补齐或编造。
+ */
+export interface RetainerPartyFact {
+  /** 个人姓名或组织全称；逐人一条，不得用分隔符把多人并成一条 */
+  name: string;
+  /** 主体类型；组织按法定代表人/统一社会信用代码渲染，个人按身份证号渲染 */
+  partyType: 'individual' | 'organization';
+  /** 自然人证件号码（身份证等） */
+  idNo?: string;
+  /** 组织统一社会信用代码 */
+  creditCode?: string;
+  /** 法定代表人姓名（组织） */
+  legalRep?: string;
+  /** 法定代表人职务（组织） */
+  legalRepPosition?: string;
+  /** 与委托人关系，如 本人 / 父子 / 同一事故受害人 */
+  relationship?: string;
+}
+
 export interface RetainerGenerateRequest {
   caseId: string;
   /** 勾选律师（顺序即律师1、律师2，最多两名） */
@@ -854,6 +875,10 @@ export interface RetainerGenerateRequest {
   counselStartDate?: string;
   counselEndDate?: string;
   counselTerm?: string;
+  /** 案件真实案号；缺省回退案件资料的 caseNumber，都缺失时文书中留空占位。 */
+  caseNo?: string;
+  /** 委托方多当事人逐人结构化事实；提供时以其为准并逐人渲染（民事）。 */
+  parties?: RetainerPartyFact[];
 }
 
 export interface RetainerGeneratedFile {
@@ -873,6 +898,77 @@ export interface RetainerGenerateResult {
   files: RetainerGeneratedFile[];
   pendingItems: string[];
   errors: string[];
+  /** 模板治理（v0.171）：本次出件使用的模板版本/hash 快照与本地生成留痕 id。 */
+  templateRegistryVersion?: string;
+  templateSnapshot?: RetainerTemplateSnapshot[];
+  recordId?: string;
+}
+
+// ─── 程序性材料模板治理（v0.171） ───────────────────────────────
+
+export interface RetainerTemplateSnapshot {
+  key: string;
+  profile: string;
+  fileName: string;
+  kind: string;
+  role: string;
+  version: string;
+  sha256: string;
+}
+
+export interface RetainerTemplateRegistryEntry extends RetainerTemplateSnapshot {
+  relativePath: string;
+  byteSize: number;
+  requiredSlots: string[];
+  /** 请求字段 schema：required/optional 为 RetainerGenerateRequest 的字段名。 */
+  fieldSchema: { required: string[]; optional: string[] };
+  defaultOutputFileName: string;
+  outputNamingRule: string;
+  defaultArchiveDir: string;
+}
+
+export interface RetainerTemplateRegistryReport {
+  registryVersion: string;
+  generatorVersion: string;
+  generatedAt: string;
+  templates: RetainerTemplateRegistryEntry[];
+  /** 实际文件与注册表一致的校验结果；不一致只报告，不静默改写模板。 */
+  verification: {
+    ok: boolean;
+    missingFiles: string[];
+    hashMismatches: string[];
+    unregisteredFiles: string[];
+    missingRequiredSlots: Array<{ key: string; slots: string[] }>;
+  };
+}
+
+export interface RetainerFieldIssue {
+  field: string;
+  label: string;
+  message: string;
+  slot?: string;
+}
+
+export interface RetainerFieldValidationResult {
+  ok: boolean;
+  issues: RetainerFieldIssue[];
+}
+
+export interface RetainerTemplateGenerationRecord {
+  id: string;
+  caseId: string;
+  registryVersion: string;
+  templateSnapshot: RetainerTemplateSnapshot[];
+  inputsSnapshot: Record<string, unknown>;
+  outputFiles: Array<{
+    fileName: string;
+    kind: string;
+    role: string;
+    relPath: string;
+    sha256?: string;
+  }>;
+  batchDirRelPath: string;
+  createdAt: string;
 }
 
 // ─── 金助理立案准备单与台账 ───────────────────────────────

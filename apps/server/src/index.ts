@@ -33,12 +33,22 @@ import { registerRetainerRoutes } from './routes/retainer.js';
 import { registerCaseAnalysisRoutes } from './routes/caseAnalysis.js';
 import { registerDraftingRoutes } from './routes/drafting.js';
 import { registerArchiveAndKnowledgeRoutes } from './routes/archiveAndKnowledge.js';
+import { registerTemplateRoutes } from './routes/templates.js';
+import { verifyRetainerTemplateRegistry } from './templateRegistry.js';
 
 export async function createApp() {
   ensureStorageRoot();
   getDb();
   reconcileInterruptedTaskRuns(listActiveAgentRunIds());
   syncLedgerFiles();
+  try {
+    const registry = verifyRetainerTemplateRegistry();
+    if (!registry.ok) {
+      console.warn('[templateRegistry] 程序性材料模板注册表与实际模板不一致，请检查 assets/templates/registry.json 与 vendor 模板文件', registry);
+    }
+  } catch (error) {
+    console.warn('[templateRegistry] 模板注册表读取失败，不影响服务启动:', error instanceof Error ? error.message : error);
+  }
 
   const app = Fastify({ logger: false, bodyLimit: 100 * 1024 * 1024 });
   registerAllAgentExecutors();
@@ -99,6 +109,7 @@ export async function createApp() {
   registerTeamCollabRoutes(app);
   registerContractReviewRoutes(app);
   registerRetainerRoutes(app);
+  registerTemplateRoutes(app);
   registerCaseAnalysisRoutes(app);
   registerDraftingRoutes(app);
   registerArchiveAndKnowledgeRoutes(app);

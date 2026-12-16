@@ -21,6 +21,16 @@ export interface ParsedDocumentResult {
   previewConvertedPath?: string;
 }
 
+/** 文档解析外部调用类型（OCR/视觉模型），供守卫测试观察，不参与业务逻辑。 */
+export type DocumentExternalCallKind = 'ocr' | 'vision';
+let documentExternalCallObserver: ((kind: DocumentExternalCallKind) => void) | null = null;
+export function setDocumentParseExternalCallObserver(observer: ((kind: DocumentExternalCallKind) => void) | null): void {
+  documentExternalCallObserver = observer;
+}
+function notifyDocumentExternalCall(kind: DocumentExternalCallKind): void {
+  documentExternalCallObserver?.(kind);
+}
+
 export function splitMarkdownIntoPages(
   markdown: string,
   expectedPageCount: number,
@@ -400,13 +410,27 @@ export async function parseDocumentFile(params: {
   mimeType: string;
   cacheDir: string;
   forceMineru?: boolean;
+  /** C1 策略：本地预览/登记/重解析等场景使用；forceOcr 为旧调用兼容名。 */
+  forceOcr?: boolean;
+  /** @deprecated 旧字段名兼容；效果同 forceOcr。 */
+  forcePaddleOcr?: boolean;
+  /** 明确策略：是否允许调用外部 OCR；缺省沿用旧行为（skipVision 时禁止）。 */
+  allowOcr?: boolean;
+  /** 明确策略：是否允许调用第三方视觉模型；缺省沿用旧行为（skipVision 时禁止）。 */
+  allowVision?: boolean;
   maxVisionPages?: number;
   preferRawText?: boolean;
   skipVision?: boolean;
   visionRecognizer?: (imageBuffer: Buffer, mimeType: string, fileName: string) => Promise<{ text: string; visualNotes: string }>;
   onProgress?: (msg: string) => void;
 }): Promise<ParsedDocumentResult> {
-  const { absPath, fileName, mimeType, cacheDir, forceMineru, maxVisionPages = 2, preferRawText = false, visionRecognizer, onProgress } = params;
+  const { absPath, fileName, mimeType, cacheDir, maxVisionPages = 2, preferRawText = false, visionRecognizer, onProgress } = params;
+  const forceMineru = params.forceMineru ?? params.forceOcr ?? params.forcePaddleOcr ?? false;
+  const allowOcr = params.allowOcr ?? !(params.skipVision === true);
+  const allowVision = params.allowVision ?? !(params.skipVision === true);
+  if (forceMineru && !allowOcr) {
+    throw new Error('当前文档用途不允许调用 OCR；如需识别扫描件，请使用显式 OCR 入口');
+  }
   const ext = params.ext.toLowerCase();
   const buffer = fs.readFileSync(absPath);
 
@@ -470,7 +494,7 @@ export async function parseDocumentFile(params: {
       }
     }
 
-    if (params.skipVision && !forceMineru) {
+    if ((!allowOcr && !allowVision && !forceMineru) || (params.skipVision && !forceMineru)) {
       const pages = nativePages.length
         ? nativePages
         : Array.from({ length: totalPages }, (_, index) => ({ pageNumber: index + 1, text: '', locatorType: 'physical_page' as const }));
@@ -494,7 +518,7 @@ export async function parseDocumentFile(params: {
     }
 
     let visionErrMessage = '';
-    if (!forceMineru) {
+    if (!forceMineru && allowVision) {
       let visionReady = Boolean(visionRecognizer);
       if (!visionReady && runtimeConfig.visionModel) {
         try {
@@ -514,6 +538,7 @@ export async function parseDocumentFile(params: {
           const recognizedByPage = new Map<number, { text: string; visualNotes: string }>();
           for (const item of rendered) {
             onProgress?.(`视觉模型正在识读扫描 PDF 第 ${item.pageNumber}/${rendered.length} 页...`);
+            notifyDocumentExternalCall('vision');
             const vRes = await recognize(item.pngBuffer, 'image/png', `${fileName}#P${item.pageNumber}`);
             recognizedByPage.set(item.pageNumber, vRes);
           }
@@ -550,8 +575,9 @@ export async function parseDocumentFile(params: {
       }
     }
 
-    if (getOcrGatewayApiKey() && runtimeConfig.allowCloudModels) {
+    if (allowOcr && getOcrGatewayApiKey() && runtimeConfig.allowCloudModels) {
       onProgress?.(`检测到扫描版 PDF（${totalPages || '?'} 页），提交至 PRO 4000 当前 OCR 逐页识别...`);
+      notifyDocumentExternalCall('ocr');
       const mineruRes = await parsePdfWithMineru(buffer, fileName, onProgress);
       return {
         pages: mineruRes.pages,
@@ -576,7 +602,7 @@ export async function parseDocumentFile(params: {
   }
 
   if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
-    if (params.skipVision && !forceMineru) {
+    if ((!allowOcr && !allowVision && !forceMineru) || (params.skipVision && !forceMineru)) {
       return {
         pages: [{ pageNumber: 1, text: '', locatorType: 'image' }],
         pageCount: 1,
@@ -585,8 +611,9 @@ export async function parseDocumentFile(params: {
         visualNotes: '仅本地预览，未调用视觉模型或 OCR'
       };
     }
-    if (forceMineru && getOcrGatewayApiKey() && runtimeConfig.allowCloudModels && ['.png', '.jpg', '.jpeg'].includes(ext)) {
+    if (forceMineru && allowOcr && getOcrGatewayApiKey() && runtimeConfig.allowCloudModels && ['.png', '.jpg', '.jpeg'].includes(ext)) {
       onProgress?.('正在将图片封装为单页 PDF 并发送至 PRO 4000 当前 OCR...');
+      notifyDocumentExternalCall('ocr');
       const pdfBuf = await wrapImageAsPdf(buffer, ext);
       const mineruRes = await parsePdfWithMineru(pdfBuf, `${path.basename(fileName, ext)}.pdf`, onProgress);
       return {
@@ -596,7 +623,7 @@ export async function parseDocumentFile(params: {
         visualNotes: '图片已通过 PRO 4000 当前 OCR 完成识别'
       };
     }
-    if (runtimeConfig.visionModel) {
+    if (allowVision && runtimeConfig.visionModel) {
       const effectiveImageMime =
         mimeType && mimeType.startsWith('image/')
           ? mimeType
@@ -607,6 +634,7 @@ export async function parseDocumentFile(params: {
               : 'image/jpeg';
       try {
         onProgress?.('正在调用已配置的 DeepSeek／千问兼容视觉通道识别图片...');
+        notifyDocumentExternalCall('vision');
         const vRes = await parseImageWithDeepSeekVision(buffer, effectiveImageMime, fileName);
         return {
           pages: [{ pageNumber: 1, text: vRes.text, locatorType: 'image' }],
@@ -615,8 +643,9 @@ export async function parseDocumentFile(params: {
           visualNotes: vRes.visualNotes
         };
       } catch (visionErr) {
-        if (getOcrGatewayApiKey() && runtimeConfig.allowCloudModels && ['.png', '.jpg', '.jpeg'].includes(ext)) {
+        if (allowOcr && getOcrGatewayApiKey() && runtimeConfig.allowCloudModels && ['.png', '.jpg', '.jpeg'].includes(ext)) {
           onProgress?.('视觉接口回退，改用 PRO 4000 当前 OCR 解析图片...');
+          notifyDocumentExternalCall('ocr');
           const pdfBuf = await wrapImageAsPdf(buffer, ext);
           const mineruRes = await parsePdfWithMineru(pdfBuf, `${path.basename(fileName, ext)}.pdf`, onProgress);
           return {

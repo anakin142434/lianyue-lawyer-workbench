@@ -2,7 +2,7 @@
 """生成广东连越（深圳）律师事务所诉讼及刑事辩护委托材料。"""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import hashlib
 import json
@@ -134,6 +134,43 @@ TEMPLATE_KIND_MANIFEST = {
     "常年法律顾问": ["legal_counsel_contract"],
 }
 
+# v0.136 G-01：每个分支×文书种类「代码依赖的必需槽位」。
+# 模板维护时误删槽位（如授权委托书丢掉 {{PARTY_DETAILS}}）会让逐人明细/案号整段静默消失，
+# 因此这些槽位必须同时满足：模板里真实存在 + 渲染后内容真的出现在成件里。
+REQUIRED_PLACEHOLDERS = {
+    "civil_contract": (
+        "{{CASE_NO}}", "{{PLAINTIFF}}", "{{DEFENDANT_CAUSE}}", "{{STAGE}}", "{{YEAR}}",
+        "{{LAWYER_TEAM}}", "{{UPFRONT_FEE}}", "{{UPFRONT_FEE_SHORT}}",
+    ),
+    "civil_authorization": (
+        "{{CASE_NO}}", "{{PLAINTIFF}}", "{{PARTY_DETAILS}}", "{{DEFENDANT_CAUSE}}",
+        "{{STAGE}}", "{{YEAR}}", "{{LAWYER_1_NAME}}",
+    ),
+    "civil_authorization_org": (
+        "{{CASE_NO}}", "{{PLAINTIFF}}", "{{PARTY_DETAILS}}", "{{DEFENDANT}}", "{{CAUSE}}",
+        "{{STAGE}}", "{{YEAR}}", "{{LAWYER_1_NAME}}",
+    ),
+    "legal_rep_certificate": ("{{PLAINTIFF}}", "{{LEGAL_REP}}", "{{LEGAL_REP_POSITION}}", "{{CREDIT_CODE}}"),
+    "client_checklist": ("{{CASE_LABEL}}", "{{LAWYER_1_NAME}}", "{{LAWYER_1_PHONE}}"),
+    "client_checklist_criminal": ("{{CASE_LABEL}}", "{{LAWYER_1_NAME}}", "{{LAWYER_1_PHONE}}"),
+    "law_firm_letter": (
+        "{{CASE_NO}}", "{{PLAINTIFF}}", "{{CASE_FULL}}", "{{COURT}}", "{{FIRST_STAGE}}",
+        "{{LETTER_DATE}}", "{{YEAR}}", "{{LAWYER_1_NAME}}",
+    ),
+    "criminal_contract": (
+        "{{CASE_NO}}", "{{CLIENT}}", "{{DEFENDANT}}", "{{CRIME}}", "{{STAGE}}", "{{YEAR}}", "{{UPFRONT_FEE}}",
+    ),
+    "criminal_authorization": (
+        "{{CASE_NO}}", "{{CLIENT}}", "{{DEFENDANT}}", "{{CRIME}}", "{{STAGE_DESC}}",
+        "{{CLIENT_ID_NO}}", "{{YEAR}}",
+    ),
+    "meeting_letter": ("{{DEFENDANT}}", "{{CRIME}}", "{{DETENTION}}", "{{LAWYER_1_NAME}}", "{{YEAR}}"),
+    "legal_counsel_contract": (
+        "{{CLIENT_NAME}}", "{{COUNSEL_START_DATE}}", "{{COUNSEL_END_DATE}}", "{{COUNSEL_TERM}}",
+        "{{COUNSEL_FEE_UPPER}}", "{{YEAR}}", "{{LAWYER_TEAM}}",
+    ),
+}
+
 LEGACY_GENERATED_NAMES = {
     "01当事人需提供的材料清单.docx",
     "04贵公司需提供的材料清单.docx",
@@ -169,6 +206,12 @@ ORGANIZATION_KEYWORDS = [
 ]
 CRIMINAL_STAGES = ["侦查", "审查起诉", "一审", "二审", "申诉", "再审"]
 
+# 多当事人逐人结构化的上限与字段：每个当事人独立渲染，姓名不丢不并。
+PARTY_LIMIT = 10
+PARTY_FIELD_SUFFIXES = (
+    "name", "type", "id_no", "credit_code", "legal_rep", "legal_rep_position", "relationship",
+)
+
 
 class ValidationError(ValueError):
     """用户输入无法安全生成委托材料。"""
@@ -176,6 +219,20 @@ class ValidationError(ValueError):
 
 class TemplateError(RuntimeError):
     """内置模板缺失、损坏或与清单不一致。"""
+
+
+class TemplateSlotMissingError(TemplateError):
+    """内置模板缺少必需槽位（v0.139 V-01）。
+
+    与其它模板错误的区别在于可以结构化回传「缺哪些槽位、哪个模板」，
+    服务端据此返回 HTTP 400 + code=RETAINER_TEMPLATE_SLOT_MISSING，
+    而不是让律师只看到一个 500 与一句笼统的失败提示。
+    """
+
+    def __init__(self, message, *, template, missing):
+        super().__init__(message)
+        self.template = str(template)
+        self.missing = [str(slot) for slot in missing]
 
 
 def detect_case_type(text: str) -> str:
@@ -544,8 +601,112 @@ def _case_label(plaintiff: str, defendant: str, cause: str) -> str:
     return f"{plaintiff[:6]}vs{defendant[:6]} {cause}"
 
 
+def _optional_fact(value) -> str:
+    """读取可选事实：占位或空值一律返回空串，绝不补齐或编造。"""
+    text = str(value or "").strip()
+    if _is_placeholder(text):
+        return ""
+    if "\x00" in text or "\n" in text or len(text) > 60:
+        raise ValidationError("当事人事实字段包含无效内容或超长")
+    return text
+
+
+def _normalize_party_facts(values) -> list:
+    """逐人校验并规范化当事人事实；姓名逐人保留，用分隔符合并姓名一律报错。"""
+    if values in (None, "", []):
+        return []
+    if not isinstance(values, (list, tuple)):
+        raise ValidationError("多当事人必须是结构化数组，不能是拼接后的姓名文本")
+    parties = []
+    seen = set()
+    for index, item in enumerate(values, 1):
+        if not isinstance(item, dict):
+            raise ValidationError(f"第 {index} 位当事人必须是结构化对象")
+        name = str(item.get("name") or "").strip()
+        if _is_placeholder(name):
+            raise ValidationError(f"第 {index} 位当事人姓名不能为空或使用占位内容")
+        for separator in ("、", "，", ",", "；", ";", "/", "\\"):
+            if separator in name:
+                raise ValidationError(
+                    f"第 {index} 位当事人姓名不能包含分隔符「{separator}」，请逐人结构化后再生成"
+                )
+        if name in seen:
+            raise ValidationError(f"当事人姓名重复：{name}，请核对后重试")
+        seen.add(name)
+        party_type = str(item.get("party_type") or item.get("partyType") or "").strip()
+        if party_type not in {"individual", "organization"}:
+            raise ValidationError(f"当事人 {name} 的主体类型必须明确为 individual 或 organization")
+        parties.append({
+            "name": name,
+            "party_type": party_type,
+            "id_no": _optional_fact(item.get("id_no")),
+            "credit_code": _optional_fact(item.get("credit_code")),
+            "legal_rep": _optional_fact(item.get("legal_rep")),
+            "legal_rep_position": _optional_fact(item.get("legal_rep_position")),
+            "relationship": _optional_fact(item.get("relationship")),
+        })
+    if len(parties) > PARTY_LIMIT:
+        raise ValidationError(f"当事人最多 {PARTY_LIMIT} 位，请核对后重新录入")
+    return parties
+
+
+def _resolve_parties(params: dict) -> list:
+    """返回逐人当事人清单；未提供结构化清单时按委托方文本生成单人条目，不编造身份信息。"""
+    parties = params.get("parties") or []
+    if parties:
+        return parties
+    return [{
+        "name": str(params.get("plaintiff") or "").strip(),
+        "party_type": "organization" if params.get("party_type") == "organization" else "individual",
+        "id_no": "",
+        "credit_code": "",
+        "legal_rep": str(params.get("legal_rep") or "").strip(),
+        "legal_rep_position": str(params.get("legal_rep_position") or "").strip(),
+        "relationship": "",
+    }]
+
+
+def _fact_or_blank(value) -> str:
+    """事实缺省时统一留空占位，绝不编造。"""
+    return _optional_fact(value) or "______"
+
+
+def _party_detail_lines(parties: list) -> list:
+    """逐人渲染当事人明细：个人渲染身份证号，组织渲染统一社会信用代码与法定代表人。"""
+    lines = []
+    total = len(parties)
+    for index, party in enumerate(parties, 1):
+        if party["party_type"] == "organization":
+            fields = [
+                "组织",
+                "统一社会信用代码：" + _fact_or_blank(party.get("credit_code")),
+                "法定代表人：" + _fact_or_blank(party.get("legal_rep")),
+                "法定代表人职务：" + _fact_or_blank(party.get("legal_rep_position")),
+            ]
+        else:
+            fields = [
+                "自然人",
+                "身份证号：" + _fact_or_blank(party.get("id_no")),
+            ]
+        if party.get("relationship"):
+            fields.append("与委托人关系：" + party["relationship"])
+        prefix = "委托人" if total == 1 else f"委托人（{index}）"
+        lines.append(f"{prefix}：{party['name']}（" + "；".join(fields) + "）")
+    return lines
+
+
 def _build_replacements(params: dict) -> dict:
     fee = params["fee_info"]
+    org_party = next(
+        (party for party in _resolve_parties(params) if party["party_type"] == "organization"), None
+    )
+    common_fact_replacements = {
+        # 案号只来自输入或案件资料；缺失时正文明确留空占位。
+        "{{CASE_NO}}": _fact_or_blank(params.get("case_no")),
+        # 逐人当事人明细；单人时仍逐字段渲染，缺失项留空占位。
+        "{{PARTY_DETAILS}}": "\n".join(_party_detail_lines(_resolve_parties(params))),
+        "{{CREDIT_CODE}}": _fact_or_blank((org_party or {}).get("credit_code")),
+    }
     attorney_replacements = {
         "{{LAWYER_1_NAME}}": params.get("lawyer_1_name") or "",
         "{{LAWYER_1_PHONE}}": params.get("lawyer_1_phone") or "",
@@ -563,6 +724,7 @@ def _build_replacements(params: dict) -> dict:
     if params["case_type"] == "legal_counsel":
         return {
             **attorney_replacements,
+            **common_fact_replacements,
             "{{CLIENT_NAME}}": params["plaintiff"],
             "{{YEAR}}": CURRENT_YEAR,
             "{{COUNSEL_START_DATE}}": params["counsel_start_date"],
@@ -586,6 +748,7 @@ def _build_replacements(params: dict) -> dict:
         relationship_clause = "" if relationship == "本人" else f"委托人 {client} 与在押人员 {defendant} 是{relationship}关系，"
         return {
             **attorney_replacements,
+            **common_fact_replacements,
             "{{CLIENT}}": client,
             "{{CLIENT_ID_NO}}": params.get("client_id_no") or "______",
             "{{CLIENT_PHONE}}": params.get("client_phone") or "______",
@@ -623,6 +786,7 @@ def _build_replacements(params: dict) -> dict:
         )
     return {
         **attorney_replacements,
+        **common_fact_replacements,
         "{{PLAINTIFF}}": plaintiff,
         "{{DEFENDANT}}": defendant,
         "{{CAUSE}}": cause_without_dispute,
@@ -695,11 +859,17 @@ def _fill_template(template_path, output_path, replacements, strip_lawyer_2=Fals
             continue
         if strip_lawyer_2:
             text = _strip_lawyer_2_slots(text)
-        text = re.sub(
-            r"\{\{[A-Z_0-9]+\}\}",
-            lambda match: escape(str(replacements[match[0]])) if match[0] in replacements else match[0],
-            text,
-        )
+        def _replacement_value(match):
+            key = match[0]
+            if key not in replacements:
+                return key
+            value = escape(str(replacements[key]))
+            # 逐人当事人明细等块状文本：换行落成 Word 换行符，沿用同一 run 的字体格式。
+            if "\n" in value:
+                value = value.replace("\n", '</w:t><w:br/><w:t xml:space="preserve">')
+            return value
+
+        text = re.sub(r"\{\{[A-Z_0-9]+\}\}", _replacement_value, text)
         contents[name] = text.encode("utf-8")
     with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in contents.items():
@@ -743,7 +913,63 @@ def _document_text(document: Document) -> str:
     return "\n".join(parts)
 
 
-def _verify_output(files: dict, params: dict, expected_names=None) -> list:
+def _kind_for_output_name(profile: str, output_name: str) -> str:
+    names = TEMPLATE_MANIFEST.get(profile, [])
+    kinds = TEMPLATE_KIND_MANIFEST.get(profile, [])
+    if output_name in names and len(names) == len(kinds):
+        return kinds[names.index(output_name)]
+    # 多组织当事人时法定代表人身份证明会追加「（公司名）」，仍按同一 kind 校验。
+    if output_name.startswith("03法定代表人身份证明"):
+        return "legal_rep_certificate"
+    return ""
+
+
+def _required_slots(profile: str, output_name: str) -> tuple:
+    return REQUIRED_PLACEHOLDERS.get(_kind_for_output_name(profile, output_name), ())
+
+
+def _template_text(template_path) -> str:
+    """把模板 OOXML 的标签去掉，得到可做槽位包含判断的纯文本（跨 run 拆分的槽位也能命中）。"""
+    with zipfile.ZipFile(template_path, "r") as archive:
+        parts = []
+        for name in archive.namelist():
+            if not (name.startswith("word/") and name.endswith(".xml")):
+                continue
+            parts.append(archive.read(name).decode("utf-8", "ignore"))
+    return re.sub(r"<[^>]+>", "", "\n".join(parts))
+
+
+def _assert_template_slots(template_path, profile: str, output_name: str) -> None:
+    """模板侧校验（v0.136 G-01）：必需槽位必须真实存在于模板中，缺一即报错，不得静默出件。"""
+    slots = _required_slots(profile, output_name)
+    if not slots:
+        return
+    try:
+        text = _template_text(template_path)
+    except (OSError, zipfile.BadZipFile):
+        return  # 模板本身损坏交给 _fill_template / Document 报错，避免重复报错
+    missing = [slot for slot in slots if slot not in text]
+    if missing:
+        raise TemplateSlotMissingError(
+            f"模板 {Path(template_path).name} 缺少必需槽位 {'、'.join(missing)}；"
+            "请修复模板后再生成，不得静默出件",
+            template=Path(template_path).name,
+            missing=missing,
+        )
+
+
+def _normalize_slot_text(value: str) -> str:
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def _slot_needles(value: str) -> list:
+    """槽位渲染值 → 需在成件里逐段核对的文本（块状多行按行拆，其余整体比对）。"""
+    text = str(value or "")
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    return lines if len(lines) > 1 else ([text.strip()] if text.strip() else [])
+
+
+def _verify_output(files: dict, params: dict, expected_names=None, slot_values: dict = None) -> list:
     errors = []
     profile = _profile_for(params["case_type"], params["party_type"], params["fee_type"])
     expected = set(_output_names_for_profile(profile) if expected_names is None else expected_names)
@@ -765,6 +991,20 @@ def _verify_output(files: dict, params: dict, expected_names=None) -> list:
         placeholders = sorted(set(re.findall(r"\{\{[A-Z_0-9]+\}\}", text)))
         if placeholders:
             errors.append(f"{name}: 残留占位符 {placeholders}")
+        # v0.136 G-01：渲染后必需槽位的内容必须仍然存在（模板漏槽位 = 静默丢内容）。
+        required = _required_slots(profile, name)
+        if required and slot_values is not None:
+            values = slot_values.get(name) or {}
+            normalized_text = _normalize_slot_text(text)
+            for slot in required:
+                expected_value = str(values.get(slot, "")).strip()
+                if not expected_value or expected_value == "______":
+                    continue  # 本来就留空占位的槽位由 pending_items 提示，不算漏槽
+                needles = [_normalize_slot_text(item) for item in _slot_needles(expected_value)]
+                if any(needle and needle not in normalized_text for needle in needles):
+                    errors.append(
+                        f"{name}: 渲染后缺少必需槽位 {slot} 的内容（模板可能已漏掉该槽位，不得静默出件）"
+                    )
         if "合同" in name and params["plaintiff"] not in text:
             errors.append(f"{name}: 缺少委托方 {params['plaintiff']}")
         if params["case_type"] == "criminal" and "刑事辩护委托合同" in name:
@@ -775,6 +1015,29 @@ def _verify_output(files: dict, params: dict, expected_names=None) -> list:
 
 def _validate_params(params: dict, *, letter_only=False):
     case_type = params.get("case_type", "civil")
+    if params.get("parties") and case_type != "civil":
+        raise ValidationError("逐人结构化当事人仅适用于民事委托；刑事与常年顾问请填写单一委托方")
+    parties = _normalize_party_facts(params.get("parties"))
+    if parties:
+        # 多当事人以逐人清单为准：姓名逐人保留，拼接后的委托方文本必须与清单完全一致。
+        joined = "、".join(party["name"] for party in parties)
+        declared_plaintiff = str(params.get("plaintiff") or "").strip()
+        if declared_plaintiff and declared_plaintiff != joined:
+            raise ValidationError(
+                f"委托方名称与逐人结构化当事人不一致：{declared_plaintiff} ≠ {joined}；"
+                "请逐人结构化后再生成，不得丢名或并名"
+            )
+        params["plaintiff"] = joined
+        params["parties"] = parties
+        derived_party_type = "organization" if any(
+            party["party_type"] == "organization" for party in parties
+        ) else "individual"
+        declared_party_type = params.get("party_type")
+        if declared_party_type and declared_party_type != derived_party_type:
+            raise ValidationError("主体类型与逐人结构化当事人矛盾：含组织当事人时必须按组织分支渲染")
+        params["party_type"] = derived_party_type
+    elif params.get("parties") is not None:
+        params.pop("parties", None)
     if _is_placeholder(params.get("plaintiff")):
         raise ValidationError("委托方必须填写真实名称")
     if case_type != "legal_counsel" and (_is_placeholder(params.get("stage")) or not _normalize_stages(params["stage"])):
@@ -802,6 +1065,8 @@ def _validate_params(params: dict, *, letter_only=False):
         start, end = _parse_counsel_dates(params["counsel_start_date"], params["counsel_end_date"])
         params["counsel_start_date"] = _format_counsel_date(start)
         params["counsel_end_date"] = _format_counsel_date(end)
+        # 期限文字与起止日期语义互核：冲突直接报错，无法解析则标注待人工确认，绝不静默取一。
+        params["counsel_term_warning"] = _check_counsel_term(start, end, params["counsel_term"])
         if "______" in params["fee_info"].get("upfront", ""):
             raise ValidationError("年度顾问费金额未通过校验")
         return
@@ -846,7 +1111,9 @@ def _validate_params(params: dict, *, letter_only=False):
             raise ValidationError("对方当事人必须填写真实名称")
         if _is_placeholder(params["cause"]) or str(params["cause"]).strip() in {"案由", "民事案件"}:
             raise ValidationError("民事案由必须填写真实案由")
-    params["party_type"] = choose_party_type(params["plaintiff"], params.get("party_type"))
+    _validate_case_no(params)
+    if not params.get("parties"):
+        params["party_type"] = choose_party_type(params["plaintiff"], params.get("party_type"))
     fee_type = str(params["fee_type"]).replace("semi-risk", "semi_risk")
     if fee_type not in {"fixed", "semi_risk"}:
         raise ValidationError("收费类型只能是 fixed 或 semi-risk")
@@ -892,8 +1159,118 @@ def _format_counsel_date(value: datetime) -> str:
     return f"{value.year}年{value.month}月{value.day}日"
 
 
+_COUNSEL_TERM_NUMBER = r"[0-9零〇○一二两兩三四五六七八九十百千壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+"
+
+
+def _parse_term_number(text):
+    """把期限数量文字（阿拉伯数字或中文数字）转成整数；无法确定时返回 None。"""
+    value = str(text or "").strip()
+    if not value:
+        return None
+    if value.isdigit():
+        return int(value)
+    try:
+        return _parse_chinese_integer(value)
+    except ValidationError:
+        return None
+
+
+def _parse_counsel_term(value):
+    """解析顾问期限文字：返回（months/days, 数量）；无法确定时返回 (None, None)。"""
+    text = re.sub(r"\s+", "", str(value or ""))
+    if not text:
+        return None, None
+    if text in {"半年", "半载", "半年整"}:
+        return "months", 6
+    match = re.fullmatch(rf"({_COUNSEL_TERM_NUMBER})年(半)", text)
+    if match:
+        years = _parse_term_number(match.group(1))
+        return (None, None) if years is None else ("months", years * 12 + 6)
+    match = re.fullmatch(rf"({_COUNSEL_TERM_NUMBER})年({_COUNSEL_TERM_NUMBER})(?:个)?月", text)
+    if match:
+        years, months = _parse_term_number(match.group(1)), _parse_term_number(match.group(2))
+        return (None, None) if None in (years, months) else ("months", years * 12 + months)
+    match = re.fullmatch(rf"({_COUNSEL_TERM_NUMBER})(?:个)?年", text)
+    if match:
+        years = _parse_term_number(match.group(1))
+        return (None, None) if years is None else ("months", years * 12)
+    match = re.fullmatch(rf"({_COUNSEL_TERM_NUMBER})(?:个)?月", text)
+    if match:
+        months = _parse_term_number(match.group(1))
+        return (None, None) if months is None else ("months", months)
+    match = re.fullmatch(rf"({_COUNSEL_TERM_NUMBER})(?:个)?(?:天|日)", text)
+    if match:
+        days = _parse_term_number(match.group(1))
+        return (None, None) if days is None else ("days", days)
+    return None, None
+
+
+def _add_months(value: datetime, months: int) -> datetime:
+    """按自然月推进日期；目标月没有该日时回退到该月最后一天。"""
+    year = value.year + (value.month - 1 + months) // 12
+    month = (value.month - 1 + months) % 12 + 1
+    day = value.day
+    while True:
+        try:
+            return datetime(year, month, day)
+        except ValueError:
+            day -= 1
+
+
+def _check_counsel_term(start: datetime, end: datetime, term) -> str:
+    """互核顾问期限文字与起止日期。
+
+    可解析时按自然月（或天）推进推算应到日期，与填写日期不一致即报错，不默认采用其中一个；
+    不可解析时返回待人工确认说明，由 pending_items 标注，绝不静默忽略。
+    """
+    unit, amount = _parse_counsel_term(term)
+    if unit == "months" and amount:
+        expected_end = _add_months(start, amount) - timedelta(days=1)
+        upper = _add_months(start, amount)
+        if end in {expected_end, upper}:
+            return ""
+        raise ValidationError(
+            "顾问期限文字与起止日期矛盾：期限写作「{term}」，按 {start} 起算应为 {expected} 止，"
+            "实际填写至 {end}；请核对后重填，系统不默认采用其中一个".format(
+                term=term,
+                start=_format_counsel_date(start),
+                expected=_format_counsel_date(expected_end),
+                end=_format_counsel_date(end),
+            )
+        )
+    if unit == "days" and amount:
+        inclusive = (end - start).days + 1
+        if inclusive in {amount, amount + 1}:
+            return ""
+        raise ValidationError(
+            "顾问期限文字与起止日期矛盾：期限写作「{term}」（{days} 天），实际日期跨 {actual} 天；"
+            "请核对后重填，系统不默认采用其中一个".format(term=term, days=amount, actual=inclusive)
+        )
+    return f"顾问期限文字「{term}」无法与起止日期自动互核，签署前请人工确认"
+
+
+def _validate_case_no(params: dict) -> None:
+    """案号只接受真实案号文本；缺失时留空占位，占位或明显非法值直接报错。"""
+    raw = params.get("case_no")
+    if raw is None:
+        return
+    text = str(raw).strip()
+    if _is_placeholder(text):
+        params["case_no"] = ""
+        return
+    if "\x00" in text or "\n" in text or len(text) > 80:
+        raise ValidationError("案件案号包含无效内容或超长")
+    if not re.search(r"[0-9]", text):
+        raise ValidationError("案件案号必须包含数字，如（2026）粤0305民初1234号；不得编造")
+    params["case_no"] = text
+
+
 def _pending_items(params: dict, kinds) -> list:
     items = []
+    if params["case_type"] == "legal_counsel":
+        # 期限文字无法自动互核时明确标注，交给律师人工确认，不静默取日期或文字。
+        if params.get("counsel_term_warning"):
+            items.append(params["counsel_term_warning"])
     if params["case_type"] == "criminal":
         if "meeting_letter" in kinds and _is_placeholder(params.get("detention")):
             items.append("补充监管场所后再出具会见信正式签署版")
@@ -906,11 +1283,27 @@ def _pending_items(params: dict, kinds) -> list:
     elif params["case_type"] == "civil":
         if "law_firm_letter" in kinds and _is_placeholder(params.get("court")):
             items.append("补充办案机关后再出具律师事务所函正式签署版")
-        if "legal_rep_certificate" in kinds:
-            if _is_placeholder(params.get("legal_rep")):
-                items.append("补充法定代表人姓名后再签署法定代表人身份证明")
-            if _is_placeholder(params.get("legal_rep_position")):
-                items.append("补充法定代表人职务后再签署法定代表人身份证明")
+    parties = _resolve_parties(params)
+    # 案号缺失只标注，不编造；所函常用于立案前，故只对合同与授权委托书提示。
+    case_no_kinds = {
+        "civil_contract", "civil_contract_org", "civil_authorization", "civil_authorization_org",
+        "criminal_contract", "criminal_authorization",
+    }
+    if case_no_kinds.intersection(kinds) and _is_placeholder(params.get("case_no")):
+        items.append("补充案件真实案号后再出具正式签署版（当前案号留空占位，不得编造）")
+    # 逐人当事人缺失项逐人提示，姓名不合并。
+    authorization_kinds = {"civil_authorization", "civil_authorization_org"}
+    for party in parties:
+        if party["party_type"] == "organization":
+            if "legal_rep_certificate" in kinds:
+                if not party.get("legal_rep"):
+                    items.append(f"补充{party['name']}的法定代表人姓名后再签署法定代表人身份证明")
+                if not party.get("legal_rep_position"):
+                    items.append(f"补充{party['name']}的法定代表人职务后再签署法定代表人身份证明")
+                if not party.get("credit_code"):
+                    items.append(f"补充{party['name']}的统一社会信用代码（法定代表人身份证明中留空占位）")
+        elif authorization_kinds.intersection(kinds) and not party.get("id_no"):
+            items.append(f"补充委托人{party['name']}的身份证号码后再签署授权委托书")
     if not set(kinds).difference({"client_checklist", "client_checklist_org", "client_checklist_criminal", "legal_rep_certificate"}):
         return items
     contact_kinds = {"civil_authorization", "civil_authorization_org", "criminal_authorization", "law_firm_letter", "meeting_letter"}
@@ -926,8 +1319,19 @@ def _pending_items(params: dict, kinds) -> list:
     return items
 
 
-def _failure_result(errors, output_dir=None, *, input_error=False):
+def _slot_missing_payload(exc):
+    """模板缺槽位时回传结构化字段；其它错误保持原有 result 结构不变。"""
+    if not isinstance(exc, TemplateSlotMissingError):
+        return None
     return {
+        "missing_slots": list(exc.missing),
+        "template": exc.template,
+        "code": "RETAINER_TEMPLATE_SLOT_MISSING",
+    }
+
+
+def _failure_result(errors, output_dir=None, *, input_error=False, slot_missing=None):
+    result = {
         "success": False,
         "version": RESULT_VERSION,
         "output_dir": str(output_dir) if output_dir else None,
@@ -939,6 +1343,10 @@ def _failure_result(errors, output_dir=None, *, input_error=False):
         "errors": [str(error) for error in errors],
         "error_kind": "input" if input_error else "system",
     }
+    # error_kind 仍为 system（历史调用方不需要改判定），缺槽信息另挂结构化字段。
+    if slot_missing:
+        result.update(slot_missing)
+    return result
 
 
 def _generated_names():
@@ -1166,7 +1574,32 @@ def _params_from_intake(intake: dict, output_base, options=None) -> tuple:
             "legal_rep": intake.get("legal_rep") or "______",
             "legal_rep_position": intake.get("legal_rep_position") or "______",
         })
+    _apply_case_facts(params, options)
     return params, bool(intake.get("case_folder"))
+
+
+def _output_plan(profile: str, templates: list, params: dict) -> list:
+    """展开输出文件计划：组织当事人不止一位时，法定代表人身份证明逐人各出一份。"""
+    org_parties = [party for party in _resolve_parties(params) if party["party_type"] == "organization"]
+    plan = []
+    for template in templates:
+        kind = _kind_for_template(profile, template.name)
+        base_name = _output_name_for_template(profile, template.name)
+        if kind != "legal_rep_certificate" or not org_parties:
+            plan.append((template, base_name, {}, kind))
+            continue
+        for party in org_parties:
+            output_name = base_name if len(org_parties) == 1 else (
+                f"03法定代表人身份证明（{sanitize_path_component(party['name'], 30)}）.docx"
+            )
+            overrides = {
+                "{{PLAINTIFF}}": party["name"],
+                "{{LEGAL_REP}}": party["legal_rep"] or "______",
+                "{{LEGAL_REP_POSITION}}": party["legal_rep_position"] or "______",
+                "{{CREDIT_CODE}}": party["credit_code"] or "______",
+            }
+            plan.append((template, output_name, overrides, kind))
+    return plan
 
 
 def generate_documents(params: dict, create_case: bool = False, overwrite: bool = False, *, document_kinds=None) -> dict:
@@ -1184,7 +1617,8 @@ def generate_documents(params: dict, create_case: bool = False, overwrite: bool 
             if overwrite:
                 raise ValidationError("按种类生成时不能使用 --overwrite")
             templates = [template for template in templates if _kind_for_template(profile, template.name) in document_kinds]
-        expected_names = [_output_name_for_template(profile, template.name) for template in templates]
+        plan = _output_plan(profile, templates, working)
+        expected_names = [item[1] for item in plan]
         replacements = _build_replacements(working)
         if working["case_type"] == "criminal":
             crime = working["crime"] if working["crime"].endswith("罪") else working["crime"] + "罪"
@@ -1200,22 +1634,30 @@ def generate_documents(params: dict, create_case: bool = False, overwrite: bool 
             staging = Path(temp_dir)
             staged_files = {}
             staged_file_kinds = {}
-            for template in templates:
-                output_name = _output_name_for_template(profile, template.name)
+            staged_slot_values = {}
+            for template, output_name, overrides, kind in plan:
+                # v0.136 G-01：渲染前先确认模板没有被删掉必需槽位（缺槽位直接失败）。
+                _assert_template_slots(template, profile, output_name)
                 destination = staging / output_name
+                merged_replacements = {**replacements, **overrides}
                 _fill_template(
-                    template, destination, replacements,
+                    template, destination, merged_replacements,
                     strip_lawyer_2=not str(working.get("lawyer_2_name") or "").strip(),
                 )
                 staged_files[output_name] = str(destination)
-                staged_file_kinds[output_name] = _kind_for_template(profile, template.name)
-            errors = _verify_output(staged_files, working, expected_names)
+                staged_file_kinds[output_name] = kind
+                staged_slot_values[output_name] = merged_replacements
+            errors = _verify_output(staged_files, working, expected_names, staged_slot_values)
             if errors:
                 return _failure_result(errors, output_dir)
             output_dir = _reserve_output_directory(output_base, directory_name, overwrite)
             if overwrite:
                 for name in _generated_names():
                     candidate = output_dir / name
+                    if candidate.is_file():
+                        candidate.unlink()
+                # 多组织当事人逐人出具的法定代表人身份证明不会出现在清单里，单独清理。
+                for candidate in output_dir.glob("03法定代表人身份证明（*.docx"):
                     if candidate.is_file():
                         candidate.unlink()
             files = {}
@@ -1242,7 +1684,11 @@ def generate_documents(params: dict, create_case: bool = False, overwrite: bool 
             "errors": [],
         }
     except (ValidationError, TemplateError, OSError, zipfile.BadZipFile) as exc:
-        return _failure_result([exc], output_dir, input_error=isinstance(exc, ValidationError))
+        return _failure_result(
+            [exc], output_dir,
+            input_error=isinstance(exc, ValidationError),
+            slot_missing=_slot_missing_payload(exc),
+        )
 
 
 def create_case_folder(params, output_base, files, overwrite: bool = False):
@@ -1278,6 +1724,9 @@ def create_case_folder(params, output_base, files, overwrite: bool = False):
             candidate = case_dir / "01委托手续" / name
             if candidate.is_file():
                 candidate.unlink()
+        for candidate in (case_dir / "01委托手续").glob("03法定代表人身份证明（*.docx"):
+            if candidate.is_file():
+                candidate.unlink()
     for name, source in files.items():
         shutil.copy2(source, case_dir / "01委托手续" / name)
     return case_dir
@@ -1306,11 +1755,56 @@ def _parse_cli(argv=None):
     parser.add_argument("--counsel-start-date", help="常年法律顾问服务开始日，如 2026-08-03")
     parser.add_argument("--counsel-end-date", help="常年法律顾问服务结束日，如 2027-08-02")
     parser.add_argument("--counsel-term", help="常年法律顾问服务期限文字，如 壹年")
+    parser.add_argument("--case-no", help="案件真实案号，如（2026）粤0305民初1234号；缺省时文书留空占位，不编造")
+    for index in range(1, PARTY_LIMIT + 1):
+        parser.add_argument(f"--party-{index}-name", help=f"委托方当事人{index}姓名或名称（逐人结构化）")
+        parser.add_argument(f"--party-{index}-type", help=f"委托方当事人{index}主体类型：individual 或 organization")
+        parser.add_argument(f"--party-{index}-id-no", help=f"委托方当事人{index}身份证号码（自然人）")
+        parser.add_argument(f"--party-{index}-credit-code", help=f"委托方当事人{index}统一社会信用代码（组织）")
+        parser.add_argument(f"--party-{index}-legal-rep", help=f"委托方当事人{index}法定代表人（组织）")
+        parser.add_argument(f"--party-{index}-legal-rep-position", help=f"委托方当事人{index}法定代表人职务（组织）")
+        parser.add_argument(f"--party-{index}-relationship", help=f"委托方当事人{index}与委托人关系")
     parser.add_argument("--document-kind", action="append", help="只生成指定 manifest 种类，可重复传入；省略则生成整套")
     parser.add_argument("--result-file", help="把 JSON 结果写入此路径（自动创建父目录）；与 --quiet 配合便于 agent 解析")
     parser.add_argument("--quiet", action="store_true", help="抑制人类可读横幅与成功路径输出；errors 仍写入 stderr")
     parser.add_argument("values", nargs="*", help="兼容原有五至八个位置参数")
     return parser.parse_args(argv)
+
+
+def _collect_party_facts(options) -> list:
+    """从 CLI 读取逐人结构化当事人；编号必须从 1 连续，跳号直接报错，避免漏人。"""
+    raw = {}
+    for index in range(1, PARTY_LIMIT + 1):
+        fields = {}
+        for suffix in PARTY_FIELD_SUFFIXES:
+            value = str(getattr(options, f"party_{index}_{suffix}", None) or "").strip()
+            if value:
+                fields[suffix] = value
+        if fields:
+            raw[index] = fields
+    if not raw:
+        return []
+    indexes = sorted(raw)
+    if indexes != list(range(1, len(indexes) + 1)):
+        raise ValidationError("当事人编号必须从 1 开始连续填写，不能跳号，避免漏人或错位")
+    return [{
+        "name": fields.get("name", ""),
+        "party_type": fields.get("type", ""),
+        "id_no": fields.get("id_no", ""),
+        "credit_code": fields.get("credit_code", ""),
+        "legal_rep": fields.get("legal_rep", ""),
+        "legal_rep_position": fields.get("legal_rep_position", ""),
+        "relationship": fields.get("relationship", ""),
+    } for index, fields in ((index, raw[index]) for index in indexes)]
+
+
+def _apply_case_facts(params: dict, options) -> dict:
+    """把案号与逐人当事人事实挂到参数上；缺省保持空值，由生成阶段统一留空占位。"""
+    params["case_no"] = str(getattr(options, "case_no", None) or "").strip()
+    parties = _collect_party_facts(options)
+    if parties:
+        params["parties"] = parties
+    return params
 
 
 def _emit_result(result: dict, options) -> None:
@@ -1455,7 +1949,7 @@ def _run_with_options(options) -> dict:
             "lawyer_2_phone": "",
             "lawyer_2_title": (getattr(options, "lawyer_2_title", None) or "律师").strip(),
         }
-        return _run_prepared_generation(params, options.case_folder, options)
+        return _run_prepared_generation(_apply_case_facts(params, options), options.case_folder, options)
 
     if len(values) < 5:
         raise ValidationError("非交互调用至少需要五个位置参数")
@@ -1513,7 +2007,7 @@ def _run_with_options(options) -> dict:
             "plaintiff": plaintiff, "defendant": defendant, "cause": cause, "court": court,
             "legal_rep": legal_rep, "legal_rep_position": position,
         })
-    return _run_prepared_generation(params, options.case_folder, options)
+    return _run_prepared_generation(_apply_case_facts(params, options), options.case_folder, options)
 
 
 def main(argv=None):
@@ -1528,7 +2022,11 @@ def main(argv=None):
         return _run_with_options(options)
     except (ValidationError, TemplateError, OSError, zipfile.BadZipFile) as exc:
         print(f"生成失败：{exc}", file=sys.stderr)
-        result = _failure_result([exc], input_error=isinstance(exc, ValidationError))
+        result = _failure_result(
+            [exc],
+            input_error=isinstance(exc, ValidationError),
+            slot_missing=_slot_missing_payload(exc),
+        )
         _emit_result(result, options)
         return result
 

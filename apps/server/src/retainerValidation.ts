@@ -1,0 +1,263 @@
+import {
+  RETAINER_DOCUMENT_KINDS,
+  normalizeCaseNumber,
+  parseCaseNumber,
+  parseMoneyToCents,
+  resolveFilingFee,
+  type RetainerDocumentKind,
+  type RetainerFieldIssue,
+  type RetainerFieldValidationResult,
+  type RetainerGenerateRequest
+} from '@litigation/shared';
+
+const PLACEHOLDERS = new Set(['待填', '待补充', '待核实']);
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isPlaceholder(value: string): boolean {
+  return !value || value.includes('______') || PLACEHOLDERS.has(value);
+}
+
+/** 把服务端已有的输入校验文案归因到字段路径，供前端定位到具体表单项。 */
+export function inferRetainerFieldPaths(message: string): string[] {
+  const rules: Array<[RegExp, string[]]> = [
+    [/不会回退到名册第一人|律师|名册/, ['lawyerIds']],
+    [/案件类型/, ['caseType']],
+    [/文书种类/, ['documentKinds']],
+    [/保存位置|绝对目录路径|符号链接/, ['targetDir']],
+    [/对方当事人/, ['defendant']],
+    [/案由/, ['cause']],
+    [/犯罪嫌疑|被告人/, ['defendant']],
+    [/罪名/, ['crime']],
+    [/代理阶段/, ['stage']],
+    [/常法|顾问服务|顾问期限|期限/, ['counselStartDate', 'counselEndDate', 'counselTerm']],
+    [/主体类型/, ['partyType']],
+    [/当事人|委托方/, ['plaintiff', 'parties']],
+    [/费用描述|风险比例|前期金额|律师费|收费|金额|费用/, ['feeType', 'feeAmount', 'upfrontFee', 'riskRate', 'feeDesc']],
+    [/案号/, ['caseNo']],
+    [/办案机关|法院/, ['court']],
+    [/证件号码|统一社会信用代码|法定代表人/, ['parties']]
+  ];
+  const fields: string[] = [];
+  for (const [pattern, names] of rules) {
+    if (!pattern.test(message)) continue;
+    for (const name of names) if (!fields.includes(name)) fields.push(name);
+  }
+  return fields.length ? fields : ['request'];
+}
+
+function issue(field: string, label: string, message: string): RetainerFieldIssue {
+  return { field, label, message };
+}
+
+function validateParties(input: unknown, caseType: string, add: (item: RetainerFieldIssue) => void): void {
+  if (input === undefined || input === null) return;
+  if (!Array.isArray(input)) {
+    add(issue('parties', '当事人明细', '多当事人必须是结构化数组，不能是拼接后的姓名文本'));
+    return;
+  }
+  if (!input.length) return;
+  if (caseType !== 'civil') {
+    add(issue('parties', '当事人明细', '逐人结构化当事人仅适用于民事委托；刑事与常年顾问请填写单一委托方'));
+    return;
+  }
+  if (input.length > 10) add(issue('parties', '当事人明细', '当事人最多 10 位'));
+  const seen = new Set<string>();
+  input.forEach((item, index) => {
+    const position = index + 1;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      add(issue('parties', `第 ${position} 位当事人`, `第 ${position} 位当事人必须是结构化对象`));
+      return;
+    }
+    const record = item as Record<string, unknown>;
+    const name = text(record.name);
+    if (isPlaceholder(name)) add(issue('parties', `第 ${position} 位当事人姓名`, `第 ${position} 位当事人姓名不能为空或使用占位内容`));
+    if (name && /[、，,；;/／\\|]/.test(name)) add(issue('parties', `第 ${position} 位当事人姓名`, `第 ${position} 位当事人姓名不能包含分隔符，请逐人结构化后再生成`));
+    if (name && seen.has(name)) add(issue('parties', `第 ${position} 位当事人姓名`, `当事人姓名重复：${name}，请核对后重试`));
+    if (name) seen.add(name);
+    if (record.partyType !== 'individual' && record.partyType !== 'organization') {
+      add(issue('parties', `第 ${position} 位当事人主体类型`, `当事人 ${name || position} 的主体类型必须明确为 individual 或 organization`));
+    }
+  });
+}
+
+/**
+ * 程序性材料生成字段校验统一入口（preflight）：
+ * 一次收集多个缺项/格式问题并给字段定位；真正生成时服务端仍保留原有强校验与错误文案。
+ */
+export function collectRetainerFieldIssues(input: Partial<RetainerGenerateRequest>): RetainerFieldValidationResult {
+  const issues: RetainerFieldIssue[] = [];
+  const add = (item: RetainerFieldIssue) => { issues.push(item); };
+  const request = (input || {}) as Partial<RetainerGenerateRequest>;
+  const caseType = request.caseType;
+  if (!caseType || !['civil', 'criminal', 'legal_counsel'].includes(caseType)) {
+    add(issue('caseType', '案件类型', '案件类型只能是 civil、criminal 或 legal_counsel'));
+  }
+  if (!Array.isArray(request.lawyerIds) || request.lawyerIds.length === 0) {
+    add(issue('lawyerIds', '承办律师', '请明确勾选 1 至 2 名律师；系统不会回退到名册第一人'));
+  } else if (request.lawyerIds.some((id) => typeof id !== 'string' || !id.trim())) {
+    add(issue('lawyerIds', '承办律师', '律师选择包含无效项，请重新勾选名册律师'));
+  } else if (request.lawyerIds.length > 2) {
+    add(issue('lawyerIds', '承办律师', '最多选择两名律师'));
+  }
+  if (request.documentKinds !== undefined) {
+    if (!Array.isArray(request.documentKinds) || !request.documentKinds.length ||
+      request.documentKinds.some((kind) => !RETAINER_DOCUMENT_KINDS.includes(kind as RetainerDocumentKind))) {
+      add(issue('documentKinds', '文书种类', '请指定当前分支支持的文书种类'));
+    }
+  }
+  if (request.targetDir !== undefined) {
+    if (typeof request.targetDir !== 'string') add(issue('targetDir', '保存位置', '保存位置必须是目录路径'));
+    else if (request.targetDir.trim() && !/^([a-zA-Z]:[\\/]|\/|\\\\[^\\]+\\)/.test(request.targetDir.trim())) {
+      add(issue('targetDir', '保存位置', '保存位置必须是绝对目录路径，不能按服务进程目录解析相对路径'));
+    }
+  }
+  const caseNo = text(request.caseNo);
+  if (caseNo) {
+    if (caseNo.length > 80 || /[\r\n\0]/.test(caseNo)) add(issue('caseNo', '案号', '案件案号包含无效内容或超长'));
+    else if (!/[0-9]/.test(normalizeCaseNumber(caseNo))) add(issue('caseNo', '案号', '案件案号必须包含数字，如（2026）粤0305民初1234号；不得编造'));
+    else {
+      const parsedCaseNo = parseCaseNumber(caseNo);
+      if (!parsedCaseNo.year || !parsedCaseNo.courtCode || !parsedCaseNo.caseType || !parsedCaseNo.serial) {
+        add(issue('caseNo', '案号', '案件案号格式无法识别，请按“（年份）法院代字＋案件类型＋流水号”填写，如（2026）粤0305民初1234号；不得编造'));
+      }
+    }
+  }
+  const parties = Array.isArray(request.parties) ? request.parties : [];
+  validateParties(request.parties, caseType || '', add);
+  const plaintiff = text(request.plaintiff);
+  const mergedParties = parties.map((party) => text((party as RetainerPartyLike)?.name)).filter((name) => !isPlaceholder(name)).join('、');
+  const partiesUsable = parties.length > 0 && mergedParties.length > 0 &&
+    parties.every((party) => !isPlaceholder(text((party as RetainerPartyLike)?.name)));
+  if (!partiesUsable) {
+    if (isPlaceholder(plaintiff)) add(issue('plaintiff', '委托方', '委托方不能为空或使用占位内容，必须依据真实案件事实填写'));
+  } else if (plaintiff && plaintiff !== mergedParties) {
+    add(issue('plaintiff', '委托方', `委托方名称与逐人结构化当事人不一致：${plaintiff} ≠ ${mergedParties}；请逐人填写后由系统合并，不得丢名或并名`));
+  }
+  const letterOnly = caseType === 'civil' && Array.isArray(request.documentKinds) && request.documentKinds.length > 0 &&
+    request.documentKinds.every((kind) => kind === 'law_firm_letter');
+  const hasFee = [request.feeDesc, request.feeAmount, request.upfrontFee, request.riskRate].some((value) => Boolean(text(value)));
+  const court = text(request.court);
+
+  let partyType = request.partyType;
+  if (caseType === 'civil') {
+    const hasOrg = parties.some((party) => (party as RetainerPartyLike)?.partyType === 'organization');
+    const derived = hasOrg ? 'organization' : 'individual';
+    if (parties.length) {
+      if (partyType !== undefined && partyType !== derived) {
+        add(issue('partyType', '主体类型', '主体类型与逐人结构化当事人矛盾：含组织当事人时必须按组织分支渲染'));
+      }
+      partyType = derived;
+    } else if (partyType !== 'individual' && partyType !== 'organization') {
+      add(issue('partyType', '主体类型', '民事委托方主体类型必须明确选择 individual 或 organization'));
+    }
+    const defendant = text(request.defendant);
+    if (isPlaceholder(defendant)) add(issue('defendant', '对方当事人', '对方当事人不能为空或使用占位内容，必须依据真实案件事实填写'));
+    else if (defendant === '对方当事人' || defendant === '对方') add(issue('defendant', '对方当事人', '对方当事人必须填写真实名称，不能使用占位文字'));
+    const cause = text(request.cause);
+    if (isPlaceholder(cause)) add(issue('cause', '案由', '民事案由不能为空或使用占位内容，必须依据真实案件事实填写'));
+    else if (cause === '案由' || cause === '民事案件') add(issue('cause', '案由', '民事案由必须填写真实案由，不能使用占位文字'));
+    if (isPlaceholder(text(request.stage))) add(issue('stage', '代理阶段', '代理阶段不能为空或使用占位内容，必须依据真实案件事实填写'));
+    if (!hasFee && !(letterOnly && !hasFee)) add(issue('feeAmount', '律师费', '固定律师费金额不能为空'));
+  } else if (caseType === 'criminal') {
+    const defendant = text(request.defendant);
+    if (isPlaceholder(defendant)) add(issue('defendant', '犯罪嫌疑人/被告人', '犯罪嫌疑人/被告人的姓名不能为空或使用占位内容，必须依据真实案件事实填写'));
+    const relationship = text(request.clientRelationship);
+    if (relationship === '本人' && defendant !== plaintiff) {
+      add(issue('clientRelationship', '与被告人关系', '本人委托要求委托人与犯罪嫌疑人/被告人为同一人'));
+    }
+    if (defendant === plaintiff && relationship !== '本人' && defendant) {
+      add(issue('clientRelationship', '与被告人关系', '刑事犯罪嫌疑人/被告人不能默认等同于委托人，请依据事实分别填写；如确为本人委托，请将「与被告人关系」明确填写为“本人”'));
+    }
+    const crime = text(request.crime);
+    const crimeWithoutSuffix = crime.endsWith('罪') ? crime.slice(0, -1) : crime;
+    if (!crimeWithoutSuffix || ['案件', '罪名', '涉嫌罪名', '刑事', '刑事案件', '涉嫌'].includes(crimeWithoutSuffix)) {
+      add(issue('crime', '涉嫌罪名', '涉嫌罪名必须填写具体真实罪名，不能生成“案件罪”等虚假事实'));
+    }
+    if (isPlaceholder(text(request.stage))) add(issue('stage', '代理阶段', '代理阶段不能为空或使用占位内容，必须依据真实案件事实填写'));
+    if (!hasFee) add(issue('feeAmount', '律师费', '固定律师费金额不能为空'));
+  } else if (caseType === 'legal_counsel') {
+    const counselStartDate = text(request.counselStartDate);
+    const counselEndDate = text(request.counselEndDate);
+    const counselTerm = text(request.counselTerm);
+    if (!counselStartDate) add(issue('counselStartDate', '顾问起始日期', '常年法律顾问必须明确填写顾问服务起止日期与真实顾问期限，系统不默认壹年'));
+    if (!counselEndDate) add(issue('counselEndDate', '顾问结束日期', '常年法律顾问必须明确填写顾问服务起止日期与真实顾问期限，系统不默认壹年'));
+    if (!counselTerm || counselTerm.includes('______') || ['待填', '待补充', '待核实'].includes(counselTerm)) {
+      add(issue('counselTerm', '顾问期限', '常年法律顾问必须明确填写顾问服务起止日期与真实顾问期限，系统不默认壹年'));
+    }
+    if (!hasFee) add(issue('feeAmount', '律师费', '固定律师费金额不能为空'));
+  }
+  if (letterOnly && !hasFee && !court.replace(/[：:]+$/, '').trim()) {
+    add(issue('court', '办案机关', '请填写办案机关全称，用于律师事务所函抬头'));
+  }
+
+  // 费用口径校验：复用共享 resolveFilingFee，保证与生成端同一套金额/比例规则。
+  if (caseType && hasFee && !(letterOnly && !hasFee)) {
+    const feeType = request.feeType || 'fixed';
+    if (feeType !== 'fixed' && feeType !== 'semi-risk') {
+      add(issue('feeType', '收费类型', '收费类型只能是 fixed 或 semi-risk'));
+    } else if (caseType === 'criminal' && feeType === 'semi-risk') {
+      add(issue('feeType', '收费类型', '刑事案件不能风险收费，请改用固定收费'));
+    } else if (caseType !== 'civil' && feeType === 'semi-risk') {
+      add(issue('feeType', '收费类型', '常年法律顾问合同仅支持固定收费'));
+    } else if (feeType === 'semi-risk') {
+      const feeAmount = text(request.feeAmount);
+      const upfrontFee = text(request.upfrontFee);
+      const riskRate = text(request.riskRate);
+      const feeDesc = text(request.feeDesc);
+      if (feeAmount) add(issue('feeAmount', '律师费', '半风险收费与固定收费金额互斥，请改填前期金额和风险比例'));
+      if (!upfrontFee || !riskRate) add(issue('upfrontFee', '前期金额/风险比例', '半风险收费必须填写结构化前期金额与风险比例，不能从费用描述猜回'));
+      if (upfrontFee && riskRate && !feeAmount) {
+        try {
+          const fee = resolveFilingFee({ feeMode: 'risk', feeAmount: '', upfrontFee, riskRate });
+          if (feeDesc && feeDesc !== fee.feeDesc) {
+            const normalized = feeDesc.replaceAll('％', '%');
+            const match = normalized.match(/^前期\s*(.+?)\s*(?:[，,、；;+＋]\s*(?:按\s*)?|加\s*)(?:执行)?回款\s*(\d+(?:\.\d{1,2})?)\s*%$/);
+            if (!match) add(issue('feeDesc', '费用描述', '费用描述与结构化半风险收费不一致，请核对前期金额与执行回款比例'));
+            else {
+              try {
+                const described = resolveFilingFee({ feeMode: 'risk', feeAmount: '', upfrontFee: match[1], riskRate: match[2] });
+                if (described.upfrontFeeCents !== fee.upfrontFeeCents || described.riskPercent !== fee.riskPercent) {
+                  add(issue('feeDesc', '费用描述', '费用描述与结构化前期金额或风险比例矛盾'));
+                }
+              } catch {
+                add(issue('feeDesc', '费用描述', '费用描述与结构化半风险收费不一致，请核对前期金额与执行回款比例'));
+              }
+            }
+          }
+        } catch (error) {
+          add(issue('riskRate', '风险比例', error instanceof Error ? error.message : String(error)));
+        }
+      }
+    } else {
+      const upfrontFee = text(request.upfrontFee);
+      const riskRate = text(request.riskRate);
+      const feeAmount = text(request.feeAmount);
+      const feeDesc = text(request.feeDesc);
+      if (upfrontFee || riskRate) add(issue('feeAmount', '律师费', '固定收费与半风险前期金额、风险比例互斥，请清空风险字段'));
+      const structuredAmount = feeAmount || feeDesc;
+      if (!structuredAmount) add(issue('feeAmount', '律师费', '固定律师费金额不能为空'));
+      else if (!upfrontFee && !riskRate) {
+        try {
+          const fee = resolveFilingFee({ feeMode: 'fixed', feeAmount: structuredAmount, upfrontFee: '', riskRate: '' });
+          if (feeAmount && feeDesc) {
+            const describedAmount = parseMoneyToCents(feeDesc);
+            if (describedAmount === null || describedAmount !== fee.feeAmountCents) {
+              add(issue('feeDesc', '费用描述', '费用描述与结构化固定收费金额矛盾'));
+            }
+          }
+        } catch (error) {
+          add(issue('feeAmount', '律师费', error instanceof Error ? error.message : String(error)));
+        }
+      }
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+interface RetainerPartyLike {
+  name?: unknown;
+  partyType?: unknown;
+}

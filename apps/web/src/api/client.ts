@@ -1,4 +1,4 @@
-import type { CaseDocument } from '@litigation/shared';
+import type { CaseDocument, RetainerFieldIssue } from '@litigation/shared';
 
 export interface LedgerStatus {
   initialized: boolean;
@@ -13,9 +13,27 @@ export interface LedgerStatus {
 export const BASE = '';
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly code?: string) {
+  readonly missing?: string[];
+  readonly template?: string;
+  readonly requestId?: string;
+  readonly field?: string;
+  readonly fieldPaths?: RetainerFieldIssue[];
+  readonly details: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+    details: Record<string, unknown> = {}
+  ) {
     super(message);
     this.name = 'ApiError';
+    this.details = details;
+    this.missing = Array.isArray(details.missing) ? details.missing.filter((item): item is string => typeof item === 'string') : undefined;
+    this.template = typeof details.template === 'string' ? details.template : undefined;
+    this.requestId = typeof details.requestId === 'string' ? details.requestId : undefined;
+    this.field = typeof details.field === 'string' ? details.field : undefined;
+    this.fieldPaths = Array.isArray(details.fieldPaths) ? (details.fieldPaths as RetainerFieldIssue[]) : undefined;
   }
 }
 
@@ -87,12 +105,14 @@ export async function req<T>(url: string, init?: RequestInit): Promise<T> {
     const txt = await res.text().catch(() => '');
     let message = txt;
     let code: string | undefined;
+    let details: Record<string, unknown> = {};
     try {
       const body = JSON.parse(txt);
       message = body.message || body.error || txt;
       code = typeof body.code === 'string' ? body.code : undefined;
+      details = body && typeof body === 'object' ? body as Record<string, unknown> : {};
     } catch { /* plain-text response */ }
-    throw new ApiError(message || `HTTP ${res.status}`, res.status, code);
+    throw new ApiError(message || `HTTP ${res.status}`, res.status, code, details);
   }
   return res.json() as Promise<T>;
 }

@@ -25,7 +25,8 @@ import type {
 } from '@litigation/shared';
 import { getCaseRow, listDocuments, saveDocumentPages, upsertDocument } from './db.js';
 import { caseEvents } from './caseManager.js';
-import { parseDocumentFile, splitPlainTextByLines, type ParsedDocumentResult } from './docParser.js';
+import { splitPlainTextByLines, type ParsedDocumentResult } from './docParser.js';
+import { parseDocumentForUse } from './documentAccess.js';
 import { createModelClient, describeActualModel, getModelRequestDefaults, resolveChatModel } from './modelProvider.js';
 import { WORKSPACE_ROOT } from './config.js';
 import { OCR_MANIFEST_REL, runCaseIncrementalOcr, type CaseOcrRunOptions } from './caseOcrService.js';
@@ -204,15 +205,14 @@ function ocrBody(markdown: string, sourceRelPath: string, sourceSha: string): st
 }
 
 function defaultNativePdfParser({ absPath, fileName }: { absPath: string; fileName: string }): Promise<ParsedDocumentResult> {
-  // skipVision makes this a pdfjs/native-text-only operation: no OCR and no model fallback.
-  return parseDocumentFile({
+  // preview 策略：只读本地文字层，不触发 OCR 与模型回退。
+  return parseDocumentForUse('preview', {
     absPath,
     fileName,
     ext: '.pdf',
     mimeType: 'application/pdf',
     cacheDir: path.join(os.tmpdir(), 'litigation-criminal-review-native'),
-    preferRawText: true,
-    skipVision: true
+    preferRawText: true
   });
 }
 

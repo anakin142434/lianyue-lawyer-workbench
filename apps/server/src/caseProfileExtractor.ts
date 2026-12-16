@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { CaseDocument, CaseProfile, PartyInfo } from '@litigation/shared';
 import { getCaseRow, getDocumentPages, listDocuments } from './db.js';
 import { updateCaseProfile } from './caseManager.js';
-import { parseDocumentFile } from './docParser.js';
+import { parseDocumentForUse } from './documentAccess.js';
 import { createModelClient, getModelRequestDefaults, resolveChatModel } from './modelProvider.js';
 
 const MAX_SOURCE_CHARS = 24_000;
@@ -163,7 +163,7 @@ async function gatherSourceExcerpts(caseId: string, rootPath: string): Promise<S
       const normalizedName = candidate.name.replace(/\\/g, '/');
       if (seen.has(normalizedName)) continue;
       try {
-        const parsed = await parseDocumentFile({
+        const parsed = await parseDocumentForUse('preview', {
           absPath: candidate.absPath,
           fileName: path.basename(candidate.absPath),
           ext: path.extname(candidate.absPath).toLowerCase(),

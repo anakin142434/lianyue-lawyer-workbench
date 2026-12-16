@@ -13,6 +13,7 @@ import type {
   KinglexSessionStatus,
   LawyerProfile,
   PartyPosition,
+  RetainerGenerateRequest,
   RetainerGenerateResult
 } from '@litigation/shared';
 import {
@@ -20,6 +21,11 @@ import {
   localDateString, makeFilingDraft, parseMoneyToCents, resolveFilingFee
 } from '@litigation/shared';
 import { api } from '../api';
+import {
+  describeRetainerGenerationError,
+  retainerMissingSlotsTitle,
+  type RetainerGenerationErrorInfo
+} from '../retainerGenerationError';
 import { FolderPickerDialog } from './FolderPickerDialog';
 import {
   categoryOptionsFor, makeFixedFeePlan, moneyFromCents, receiptStatusLabel, stepTitle, uniqueCategoryPathForCause
@@ -34,6 +40,10 @@ import {
   type IntakeObservationBinding, type IntakeObservedParties, type IntakePartyMatch, type IntakePartyRole, type IntakePartyType
 } from '../intake';
 import { CaseIntakeFeeFields, type CaseIntakeFeeField, type CaseIntakeFeeType } from './CaseIntakeFeeFields';
+import {
+  composeRetainerPartyFields, createPartyDraft, filledPartyDrafts,
+  partyDraftNames, partyDraftsFromNames, type RetainerPartyDraft
+} from '../retainerParties';
 
 interface CreatedCase { caseId: string; profile: CaseProfile; rootPath: string }
 interface WizardProps {
@@ -124,6 +134,11 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
   const [lawyers, setLawyers] = useState<LawyerProfile[]>([]);
   const [selectedLawyerIds, setSelectedLawyerIds] = useState<string[]>([]);
   const [genResult, setGenResult] = useState<RetainerGenerateResult | null>(null);
+  /**
+   * V-01：服务端 400 RETAINER_TEMPLATE_SLOT_MISSING 的结构化错误。
+   * 必须单独保存，才能把模板名与缺失槽位清单直接渲染出来，而不是只弹一句「系统错误」。
+   */
+  const [genError, setGenError] = useState<RetainerGenerationErrorInfo | null>(null);
   const [genFingerprint, setGenFingerprint] = useState('');
   const [session, setSession] = useState<KinglexSessionStatus | null>(null);
   const [sessionAutoTried, setSessionAutoTried] = useState(false);
@@ -150,6 +165,9 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
   const [formObservation, setFormObservation] = useState<(IntakeObservationBinding & { formFacts: Record<string, string> }) | null>(null);
   const [pickerMode, setPickerMode] = useState<null | 'caseDir' | 'saveDir'>(null);
   const [restoring, setRestoring] = useState(Boolean(caseId));
+  /** R-10：当事人明细草稿；全部为空时仍走旧的单一委托方名单（后端回退 plaintiff/defendant）。 */
+  const [partyDrafts, setPartyDrafts] = useState<RetainerPartyDraft[]>([]);
+  const [partyDraftNotice, setPartyDraftNotice] = useState('');
 
   const invalidateObservedForm = useCallback(() => {
     setReviewedFingerprint(''); setFormMessage(''); setObservedParties(null); setObservedRouteSummary('');
@@ -197,11 +215,12 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
   useEffect(() => {
     if (!open) return;
     setStep(1); setBusy(false); setForm(initialForm()); setCreated(null); setLawyers([]); setSelectedLawyerIds([]);
-    setGenResult(null); setGenFingerprint(''); setSession(null); setSessionAutoTried(false); setPrep(null); setProgress(null); setReviewedFingerprint(''); setFormMessage(''); setConflictResult(''); setCheckedConflictParties('');
+    setGenResult(null); setGenError(null); setGenFingerprint(''); setSession(null); setSessionAutoTried(false); setPrep(null); setProgress(null); setReviewedFingerprint(''); setFormMessage(''); setConflictResult(''); setCheckedConflictParties('');
     setPartyMatches([]); setObservedParties(null); setConfirmedFinalFormSummary(''); setLegalAidDisabled(false);
     setDupRecords([]); setDuplicateQuery(''); setRecordId(''); setRelatedProjectId(''); setRecordStatus('saved'); setRecordNote('');
     setObservedRouteSummary(''); setObservedTeamLabel(''); setFormObservation(null); setPickerMode(null); setRestoring(false);
     setAbsenceEvidence(''); setAbsenceConfirmed(false);
+    setPartyDrafts([]); setPartyDraftNotice('');
     if (!caseId) return;
     setRestoring(true);
     let active = true;
@@ -250,6 +269,25 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
 
   const generationCaseType = form.businessCategory === 'civil' ? 'civil' : form.businessCategory === 'criminal' ? 'criminal' : form.businessCategory === 'retainer' ? 'legal_counsel' : null;
   const filingFeeMode = generationCaseType === 'civil' && form.feeType === 'semi-risk' ? 'risk' : 'fixed';
+  // R-10：当事人明细只在民事/刑事委托手续里生效；未填明细时 parties 为空，继续走旧的 plaintiff/defendant。
+  const partyDetailsActive = generationCaseType === 'civil' || generationCaseType === 'criminal';
+  const caseNoValue = (created?.profile.caseNumber || form.caseNumber).trim();
+  // 请求字段与单测共用同一个组装函数，避免界面显示与真正提交的内容不一致。
+  const partyCompose = composeRetainerPartyFields({
+    caseType: generationCaseType ?? 'legal_counsel',
+    drafts: partyDrafts,
+    declaredClientNames: parseIntakePartyNames(form.ourPartyName),
+    declaredPartyType: form.partyType,
+    caseNumber: caseNoValue,
+    legacyClientIdNo: form.clientIdNo,
+    legacyClientRelationship: form.clientRelationship
+  });
+  const partyErrors = partyCompose.errors;
+  const partyFacts = partyCompose.parties ?? [];
+  // 服务端只对民事接收 parties；刑事仍是单一委托方字段，明细只用于补位证件号与关系。
+  const civilPartyFacts = generationCaseType === 'civil' ? partyFacts : [];
+  const criminalFallback = { clientIdNo: partyCompose.clientIdNo, clientRelationship: partyCompose.clientRelationship };
+  const effectivePartyType: IntakePartyType = partyCompose.partyType ?? form.partyType;
 
   useEffect(() => {
     if (!created || step !== 3 || form.categoryPath) return;
@@ -262,7 +300,8 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
     clients: form.ourPartyName, opponents: form.oppPartyName,
     cause: created?.profile.causeOfAction || '', stage: created?.profile.stage || '', court: form.court,
     lawyerIds: selectedLawyerIds, saveTargetDir: form.saveTargetDir,
-    partyType: form.partyType, feeType: form.feeType, feeAmount: form.feeAmount,
+    caseNo: partyCompose.caseNo ?? '', parties: partyFacts,
+    partyType: effectivePartyType, feeType: form.feeType, feeAmount: form.feeAmount,
     upfrontFee: form.upfrontFee, riskRate: form.riskRate,
     counselStart: form.counselStart, counselEnd: form.counselEnd, counselTerm: form.counselTerm,
     legalRep: form.legalRep, legalRepPosition: form.legalRepPosition,
@@ -330,47 +369,110 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
     return next;
   };
 
+  // ─── R-10：当事人明细逐人编辑 ─────────────────────────
+  const addPartyDraft = () => {
+    setPartyDraftNotice('');
+    setPartyDrafts((previous) => [...previous, createPartyDraft(crypto.randomUUID())]);
+  };
+  const patchPartyDraft = (id: string, patch: Partial<Omit<RetainerPartyDraft, 'id'>>) => {
+    setPartyDraftNotice('');
+    setPartyDrafts((previous) => previous.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)));
+  };
+  const removePartyDraft = (id: string) => {
+    setPartyDraftNotice('');
+    setPartyDrafts((previous) => previous.filter((draft) => draft.id !== id));
+  };
+  const prefillPartyDrafts = () => {
+    const names = parseIntakePartyNames(form.ourPartyName);
+    if (!names.length) { onNotify('请先在上方填写委托方名单，再按名单生成当事人明细'); return; }
+    if (filledPartyDrafts(partyDrafts).length) { onNotify('已有当事人明细，请先删除现有明细再按委托方名单预填，避免覆盖已填事实'); return; }
+    setPartyDrafts(partyDraftsFromNames(names, () => crypto.randomUUID()));
+    setPartyDraftNotice(`已按委托方名单预填 ${names.length} 位当事人；请逐人选择主体类型并补全证件 / 信用代码与法定代表人`);
+  };
+  const syncPartyNames = () => {
+    const names = partyDraftNames(partyDrafts);
+    if (!names.length) { onNotify('当事人明细还没有可用姓名，无法同步委托方名单'); return; }
+    setField('ourPartyName', names.join('、'));
+    setPartyDraftNotice(`已按明细同步委托方名单：${names.join('、')}`);
+  };
+
   const handleGenerate = async () => {
     if (!created || busy || !generationCaseType) return;
+    // R-10：先拦住非法逐人事实，避免把多人/缺证件静默降级成单一 plaintiff 字符串。
+    const freshCompose = composeRetainerPartyFields({
+      caseType: generationCaseType, drafts: partyDrafts,
+      declaredClientNames: parseIntakePartyNames(form.ourPartyName), declaredPartyType: form.partyType,
+      caseNumber: caseNoValue, legacyClientIdNo: form.clientIdNo, legacyClientRelationship: form.clientRelationship
+    });
+    if (freshCompose.errors.length) { onNotify(freshCompose.errors[0]); return; }
+    const requestPartyType: IntakePartyType = freshCompose.partyType ?? form.partyType;
     const validation = intakeDocumentError({
       category: form.businessCategory, clientNames: form.ourPartyName, opponentNames: form.oppPartyName,
-      causeOfAction: created.profile.causeOfAction, stage: created.profile.stage, partyType: form.partyType,
+      causeOfAction: created.profile.causeOfAction, stage: created.profile.stage, partyType: requestPartyType,
       lawyerCount: selectedLawyerIds.length, counselStart: form.counselStart, counselEnd: form.counselEnd, counselTerm: form.counselTerm
     });
     if (letterOnly && !form.court.trim().replace(/[：:]+$/, '').trim()) { onNotify('请填写办案机关全称，用于律师事务所函抬头'); return; }
     const feeValidation = letterOnly ? '' : intakeFeeError({ feeMode: filingFeeMode, feeAmount: form.feeAmount, upfrontFee: form.upfrontFee, riskRate: form.riskRate });
     if (validation || feeValidation) { onNotify(validation || feeValidation); return; }
     setBusy(true);
+    setGenError(null);
     try {
       const targetDir = confirmedSaveTarget(created.rootPath, form.saveTargetDir);
       const selectedAttorney = selectedLawyerIds.map((id) => lawyers.find((lawyer) => lawyer.id === id)?.name || '').filter(Boolean).join('、');
       const synced = await syncIntakeProfile(selectedAttorney);
       const fee = letterOnly ? undefined : resolveFilingFee({ feeMode: filingFeeMode, feeAmount: form.feeAmount, upfrontFee: form.upfrontFee, riskRate: form.riskRate });
-      const result = await api.generateRetainerDocuments(created.caseId, {
+      const generatePayload: Omit<RetainerGenerateRequest, 'caseId'> = {
         lawyerIds: selectedLawyerIds, targetDir, caseType: generationCaseType,
         documentKinds: letterOnly ? ['law_firm_letter'] : undefined,
-        partyType: generationCaseType === 'civil' && form.partyType ? form.partyType : undefined,
+        partyType: generationCaseType === 'civil' && requestPartyType ? requestPartyType : undefined,
         feeType: generationCaseType === 'civil' ? form.feeType : undefined,
         feeAmount: !letterOnly && filingFeeMode === 'fixed' ? form.feeAmount : undefined,
         upfrontFee: filingFeeMode === 'risk' ? fee?.upfrontFee : undefined, riskRate: filingFeeMode === 'risk' ? fee?.riskRate : undefined,
-        plaintiff: form.ourPartyName.trim(), defendant: form.oppPartyName.trim(),
+        // 有逐人明细时 plaintiff 必须等于逐人姓名按顿号合并，否则服务端会判为不一致而拒绝。
+        plaintiff: freshCompose.plaintiff || form.ourPartyName.trim(),
+        defendant: form.oppPartyName.trim(),
+        // 真实案号只来自案件资料；缺失时不传，由服务端留空占位，绝不编造。
+        caseNo: freshCompose.caseNo,
+        parties: freshCompose.parties,
         crime: generationCaseType === 'criminal' ? synced.profile.causeOfAction : undefined,
         cause: generationCaseType === 'civil' ? synced.profile.causeOfAction : undefined,
         feeDesc: fee?.feeDesc ?? '', stage: synced.profile.stage, court: synced.profile.court || undefined,
-        legalRep: generationCaseType === 'civil' && form.partyType === 'organization' ? form.legalRep.trim() : undefined,
-        legalRepPosition: generationCaseType === 'civil' && form.partyType === 'organization' ? form.legalRepPosition.trim() : undefined,
-        clientIdNo: generationCaseType === 'criminal' ? form.clientIdNo.trim() : undefined,
+        // 有逐人明细时法定代表人以逐人事实为准（服务端取首位组织当事人的明细），不再用旧的单一全局字段覆盖。
+        legalRep: generationCaseType === 'civil' && requestPartyType === 'organization' && !freshCompose.parties ? form.legalRep.trim() : undefined,
+        legalRepPosition: generationCaseType === 'civil' && requestPartyType === 'organization' && !freshCompose.parties ? form.legalRepPosition.trim() : undefined,
+        // 刑事不接收 parties：旧字段留空时用明细首位自然人的证件号与关系补位，界面同步展示。
+        clientIdNo: generationCaseType === 'criminal' ? freshCompose.clientIdNo : undefined,
         clientPhone: generationCaseType === 'criminal' ? form.clientPhone.trim() : undefined,
-        clientRelationship: generationCaseType === 'criminal' ? form.clientRelationship.trim() : undefined,
+        clientRelationship: generationCaseType === 'criminal' ? freshCompose.clientRelationship : undefined,
         detention: generationCaseType === 'criminal' ? form.detention.trim() : undefined,
         counselStartDate: generationCaseType === 'legal_counsel' ? form.counselStart : undefined,
         counselEndDate: generationCaseType === 'legal_counsel' ? form.counselEnd : undefined,
         counselTerm: generationCaseType === 'legal_counsel' ? form.counselTerm.trim() : undefined
-      });
+      };
+      // B0-模块 5：生成前统一字段校验，一次返回多个缺项/格式问题的字段定位。
+      const preflight = await api.validateRetainerRequest(created.caseId, generatePayload);
+      if (!preflight.ok) {
+        const first = preflight.issues[0];
+        const info = describeRetainerGenerationError({
+          code: 'RETAINER_FIELD_VALIDATION',
+          message: `请先补全或修正 ${preflight.issues.length} 项字段：${first.label || first.field} — ${first.message}`,
+          fieldPaths: preflight.issues
+        });
+        setGenError(info);
+        onNotify(`生成前校验未通过：${first.label || first.field} — ${first.message}`);
+        return;
+      }
+      const result = await api.generateRetainerDocuments(created.caseId, generatePayload);
       setGenFingerprint(currentGenFingerprint);
       setGenResult(result);
+      setGenError(null);
       onNotify(result.success ? `已生成 ${result.files.length} 份委托手续` : '生成未成功，请核对错误');
-    } catch (error) { onNotify(`生成失败：${error instanceof Error ? error.message : String(error)}`); }
+    } catch (error) {
+      // V-01：缺槽是业务错误而不是「系统错误」，必须把模板名与缺失清单原样展示出来。
+      const info = describeRetainerGenerationError(error);
+      setGenError(info);
+      onNotify(info.kind === 'template_slot_missing' ? info.message : `生成失败：${info.message}`);
+    }
     finally { setBusy(false); }
   };
 
@@ -725,6 +827,26 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
     </div>;
   };
 
+  /** R-10：逐人当事人明细；未选主体类型前同时保留证件与信用代码输入，不默认任何主体类型。 */
+  const renderPartyDraft = (draft: RetainerPartyDraft, index: number) => {
+    const position = index + 1;
+    const isOrganization = draft.partyType === 'organization';
+    return <div key={draft.id} className="rounded border border-slate-200 bg-white p-2">
+      <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500"><span>第 {position} 位当事人</span><button type="button" onClick={() => removePartyDraft(draft.id)} className={buttonCls}>删除本行</button></div>
+      <div className="grid grid-cols-4 gap-2">
+        <label className={labelCls}>主体类型 *<select aria-label={`第${position}位当事人主体类型`} value={draft.partyType} onChange={(event) => patchPartyDraft(draft.id, { partyType: event.target.value as RetainerPartyDraft['partyType'] })} className={`mt-1 ${inputCls}`}><option value="">请选择</option><option value="individual">个人</option><option value="organization">组织 / 公司</option></select></label>
+        <label className={labelCls}>{isOrganization ? '名称' : '姓名'} *<input aria-label={`第${position}位当事人姓名`} value={draft.name} onChange={(event) => patchPartyDraft(draft.id, { name: event.target.value })} placeholder="一人一行，不得含顿号等分隔符" className={`mt-1 ${inputCls}`} /></label>
+        <label className={labelCls}>身份证号（个人）<input aria-label={`第${position}位当事人身份证号`} value={draft.idNo} onChange={(event) => patchPartyDraft(draft.id, { idNo: event.target.value })} className={`mt-1 ${inputCls}`} /></label>
+        <label className={labelCls}>统一社会信用代码（组织）<input aria-label={`第${position}位当事人统一社会信用代码`} value={draft.creditCode} onChange={(event) => patchPartyDraft(draft.id, { creditCode: event.target.value })} className={`mt-1 ${inputCls}`} /></label>
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <label className={labelCls}>法定代表人（组织）<input aria-label={`第${position}位当事人法定代表人`} value={draft.legalRep} onChange={(event) => patchPartyDraft(draft.id, { legalRep: event.target.value })} className={`mt-1 ${inputCls}`} /></label>
+        <label className={labelCls}>法定代表人职务（组织）<input aria-label={`第${position}位当事人法定代表人职务`} value={draft.legalRepPosition} onChange={(event) => patchPartyDraft(draft.id, { legalRepPosition: event.target.value })} className={`mt-1 ${inputCls}`} /></label>
+        <label className={labelCls}>与委托人关系<input aria-label={`第${position}位当事人与委托人关系`} value={draft.relationship} onChange={(event) => patchPartyDraft(draft.id, { relationship: event.target.value })} placeholder="如 本人 / 父子 / 同一事故受害人" className={`mt-1 ${inputCls}`} /></label>
+      </div>
+    </div>;
+  };
+
   if (!open) return null;
   const activeReceiptStep = progress?.inFlight || progress?.nextStep;
   const filingFactsLocked = progress?.status === 'authorized' || progress?.status === 'monitoring' || progress?.status === 'verified';
@@ -769,16 +891,49 @@ export const CaseIntakeWizard: React.FC<WizardProps> = ({ open, onClose, onCaseC
               <label className={labelCls}>对方当事人 / 刑事被告人<input aria-label="对方当事人 / 刑事被告人" value={form.oppPartyName} onChange={(event) => setField('oppPartyName', event.target.value)} className={`mt-1 ${inputCls}`} /></label>
               {generationCaseType === 'criminal' && <div className="col-span-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px]">罪名（与案件资料同源）：{created.profile.causeOfAction || '未填写'}；刑事委托方与被告人也在第一步和本步共用同一名单。</div>}
               {generationCaseType === 'civil' && <label className={labelCls}>办案机关<input aria-label="办案机关" value={form.court} onChange={(event) => setField('court', event.target.value)} placeholder="填写全称，作为律师事务所函抬头" className={`mt-1 ${inputCls}`} /></label>}
-              {generationCaseType === 'civil' && <label className={labelCls}>主体类型 *<select aria-label="主体类型" value={form.partyType} onChange={(event) => setField('partyType', event.target.value as IntakePartyType)} className={`mt-1 ${inputCls}`}><option value="">请选择</option><option value="individual">个人</option><option value="organization">公司 / 组织</option></select></label>}
+              {generationCaseType === 'civil' && <label className={labelCls}>主体类型 *<select aria-label="主体类型" value={effectivePartyType} disabled={civilPartyFacts.length > 0} onChange={(event) => setField('partyType', event.target.value as IntakePartyType)} className={`mt-1 ${inputCls}`}><option value="">请选择</option><option value="individual">个人</option><option value="organization">公司 / 组织</option></select>{civilPartyFacts.length > 0 && <span className="mt-1 block font-normal text-slate-500">已按当事人明细判定：含组织当事人时按组织分支渲染</span>}</label>}
               {generationCaseType === 'legal_counsel' && <><label className={labelCls}>顾问服务开始日 *<input aria-label="顾问服务开始日" type="date" value={form.counselStart} onChange={(event) => setField('counselStart', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>顾问服务结束日 *<input aria-label="顾问服务结束日" type="date" value={form.counselEnd} onChange={(event) => setField('counselEnd', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>顾问期限 *<input aria-label="顾问期限" value={form.counselTerm} onChange={(event) => setField('counselTerm', event.target.value)} placeholder="如：壹年" className={`mt-1 ${inputCls}`} /></label></>}
             </div>
-            {!letterOnly && ((generationCaseType === 'civil' && form.partyType === 'organization') || generationCaseType === 'criminal') && <details className="rounded-lg border border-slate-200 bg-slate-50/60 p-3"><summary className="cursor-pointer font-medium text-slate-700">签署前补充信息（可后补）</summary><p className="mt-1 text-[11px] text-amber-700">留空不会伪造事实；缺失项会在生成结果中明确列为 pending，签署前再补。</p><div className="mt-2 grid grid-cols-2 gap-3">
+            {partyDetailsActive && <div className="rounded-lg border border-slate-200 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-800">当事人明细（可选，逐人结构化）</div>
+                  <div className="mt-1 text-[11px] text-slate-500">{generationCaseType === 'civil' ? '填写后按逐人事实提交 parties 与案件真实案号：每人各自的主体类型、证件/信用代码、法定代表人与关系；不填则沿用上方委托方名单（旧行为）。' : '刑事委托服务端只接收单一委托人：明细用于逐人核对，旧字段留空时用首位自然人的身份证号与关系补位；不填则沿用旧字段。'}</div>
+                </div>
+                <div className="flex gap-2">
+                  {!filledPartyDrafts(partyDrafts).length && <button type="button" onClick={prefillPartyDrafts} className={buttonCls}>按委托方名单预填</button>}
+                  <button type="button" onClick={addPartyDraft} className={buttonCls}>+ 添加当事人</button>
+                  {filledPartyDrafts(partyDrafts).length > 0 && <button type="button" onClick={syncPartyNames} className={buttonCls}>同步委托方名单</button>}
+                </div>
+              </div>
+              {partyDrafts.length === 0
+                ? <div className="mt-2 rounded bg-slate-50 p-2 text-[11px] text-slate-500">未填写明细：按单一委托方名单生成，提交时不传 parties（与旧版一致）。</div>
+                : <div className="mt-2 space-y-2">{partyDrafts.map(renderPartyDraft)}</div>}
+              {partyDraftNotice && <div className="mt-2 text-[11px] text-emerald-700">{partyDraftNotice}</div>}
+              {partyErrors.length > 0 && <div className="mt-2 rounded border border-red-200 bg-red-50 p-2 text-red-700"><div className="font-medium">当事人明细需修正后才能生成：</div><ul className="mt-1 list-disc pl-4">{partyErrors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
+              {partyErrors.length === 0 && filledPartyDrafts(partyDrafts).length > 0 && <div className="mt-2 rounded bg-slate-50 p-2 text-[11px] text-slate-600">{generationCaseType === 'civil'
+                ? `将提交 ${partyFacts.length} 位当事人；主体类型 ${partyCompose.partyType}；委托方 ${partyCompose.plaintiff}；案号 ${partyCompose.caseNo || '未登记（文书内留空占位）'}`
+                : `刑事不传 parties；补位结果：身份证号 ${criminalFallback.clientIdNo || '未填写'}，关系 ${criminalFallback.clientRelationship || '未填写'}`}</div>}
+            </div>}
+            {!letterOnly && ((generationCaseType === 'civil' && effectivePartyType === 'organization') || generationCaseType === 'criminal') && <details className="rounded-lg border border-slate-200 bg-slate-50/60 p-3"><summary className="cursor-pointer font-medium text-slate-700">签署前补充信息（可后补）</summary><p className="mt-1 text-[11px] text-amber-700">留空不会伪造事实；缺失项会在生成结果中明确列为 pending，签署前再补。{civilPartyFacts.length > 0 && '已启用当事人明细：法定代表人按每位组织当事人的明细取用，下方全局字段不再覆盖。'}</p><div className="mt-2 grid grid-cols-2 gap-3">
               {generationCaseType === 'civil' && <><label className={labelCls}>公司法定代表人<input aria-label="公司法定代表人" value={form.legalRep} onChange={(event) => setField('legalRep', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>法定代表人职务<input aria-label="法定代表人职务" value={form.legalRepPosition} onChange={(event) => setField('legalRepPosition', event.target.value)} className={`mt-1 ${inputCls}`} /></label></>}
               {generationCaseType === 'criminal' && <><label className={labelCls}>委托人身份证号<input aria-label="委托人身份证号" value={form.clientIdNo} onChange={(event) => setField('clientIdNo', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>委托人电话<input aria-label="委托人电话" value={form.clientPhone} onChange={(event) => setField('clientPhone', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>与被告人关系<input aria-label="与被告人关系" value={form.clientRelationship} onChange={(event) => setField('clientRelationship', event.target.value)} className={`mt-1 ${inputCls}`} /></label><label className={labelCls}>看守所<input aria-label="看守所" value={form.detention} onChange={(event) => setField('detention', event.target.value)} className={`mt-1 ${inputCls}`} /></label></>}
             </div></details>}
             {!letterOnly && generationCaseType && <CaseIntakeFeeFields filingEnabled={filingAvailable} allowRisk={generationCaseType === 'civil'} feeType={form.feeType} feeAmount={form.feeAmount} upfrontFee={form.upfrontFee} riskRate={form.riskRate} onChange={updateFeeField} legacyMissingUpfront={progress?.draft?.feeMode === 'risk' && progress.draft.upfrontFeeCents === null} />}
             {generationCaseType && <div className="rounded-lg border border-slate-200 p-3"><div className={labelCls}>委托手续保存位置（必选；默认已填入本案目录）</div><div className="mt-1.5 flex items-start gap-2"><span data-testid="save-target-dir" className="min-w-0 flex-1 break-all rounded border bg-white px-2 py-1.5">{form.saveTargetDir || defaultRetainerTargetDir(created.rootPath)}</span><button type="button" onClick={() => setPickerMode('saveDir')} className={buttonCls}>选择其他文件夹…</button></div><button type="button" disabled={busy} onClick={() => void handleGenerate()} className={`${primaryCls} mt-3`}>{letterOnly ? '生成所函 Word' : '确认保存到上述位置并生成'}</button></div>}
             {!generationCaseType && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-700">专项非诉暂无委托手续模板，可直接进入下一步。</div>}
+            {genError && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-red-800">
+              {genError.kind === 'template_slot_missing'
+                ? <>
+                  <div className="font-semibold">{retainerMissingSlotsTitle(genError)}</div>
+                  {genError.missing.length > 0 && <ul className="mt-1 list-disc pl-4">{genError.missing.map((slot) => <li key={slot}>{slot}</li>)}</ul>}
+                  <div className="mt-1 break-words text-[11px]">{genError.message}</div>
+                </>
+                : <>
+                  <div className="break-words">{genError.message}</div>
+                  {genError.fieldPaths.length > 0 && <ul className="mt-1 list-disc pl-4 text-[12px]">{genError.fieldPaths.map((item, index) => <li key={`${item.field}-${index}`}><span className="font-medium">{item.label || item.field}</span>：{item.message}</li>)}</ul>}
+                </>}
+            </div>}
             {activeGenResult && <div className={`rounded-lg border p-3 ${activeGenResult.success ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>{activeGenResult.success ? <><div>已生成 {activeGenResult.files.length} 份文书</div><div className="mt-1 break-all">完整保存目录：{generatedDirectory(created.rootPath, activeGenResult)}</div><ul className="mt-2 space-y-1">{activeGenResult.files.map((file) => <li key={`${file.relPath}-${file.fileName}`} className="break-all">{file.downloadUrl
                 ? <a href={file.downloadUrl} download className="font-medium text-emerald-900 underline underline-offset-2">{file.fileName} · 下载 Word</a>
                 : file.fileName}<span className="block text-[10px] text-slate-600">{generatedFilePath(created.rootPath, activeGenResult, file)}</span></li>)}</ul></> : activeGenResult.errors.join('；')}{activeGenResult.pendingItems.length > 0 && <div className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-amber-800">签署前需补充（pending）：{activeGenResult.pendingItems.join('；')}</div>}{activeGenResult.success && onPreviewGenerated && <button type="button" disabled={busy} onClick={() => void onPreviewGenerated(created.caseId, activeGenResult)} className={`${primaryCls} mt-3`}>完成并预览</button>}</div>}
