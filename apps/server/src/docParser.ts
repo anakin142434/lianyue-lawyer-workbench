@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import mammoth from 'mammoth';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -11,6 +12,7 @@ import type { ResolvedModelConfig } from './modelProvider.js';
 import { runtimeConfig } from './config.js';
 import { createModelClient, describeActualModel, getModelRequestDefaults, resolveVisionModel } from './modelProvider.js';
 import { getOcrGatewayApiKey, parsePdfWithMineru, wrapImageAsPdf } from './mineruClient.js';
+import { execPythonAsync } from './pythonRuntime.js';
 
 export interface ParsedDocumentResult {
   pages: DocumentPage[];
@@ -317,12 +319,133 @@ async function parseImageWithDeepSeekVision(
   };
 }
 
-function detectPdftoppmBin(): string | null {
-  const candidates = ['/opt/homebrew/bin/pdftoppm', '/usr/local/bin/pdftoppm', '/usr/bin/pdftoppm'];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export type PdfRendererKind = 'pdftoppm-env' | 'pdftoppm-bundled' | 'pdftoppm-path' | 'pymupdf' | 'sips' | 'none';
+
+export interface PdfRendererStatus {
+  ok: boolean;
+  kind: PdfRendererKind;
+  detail?: string;
+}
+
+let cachedPdfRenderer: { status: PdfRendererStatus; at: number } | null = null;
+
+function isRegularFile(target: string | undefined | null): boolean {
+  if (!target) return false;
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** 在 PATH 中查找可执行文件（Windows 走 PATHEXT，Unix 直接看文件位）。 */
+function executableOnPath(name: string): string | null {
+  const dirs = String(process.env.PATH || '')
+    .split(path.delimiter)
+    .map((item) => item.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean);
+  const extensions = process.platform === 'win32'
+    ? String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    : [''];
+  for (const dir of dirs) {
+    for (const ext of extensions) {
+      const candidate = path.join(dir, name + ext);
+      if (isRegularFile(candidate)) return candidate;
+    }
   }
   return null;
+}
+
+/** 便携包/开发机可能自带的 poppler（runtime/poppler/bin 或 tools/poppler/bin）。 */
+function bundledPdftoppmCandidates(): string[] {
+  const exe = process.platform === 'win32' ? 'pdftoppm.exe' : 'pdftoppm';
+  const roots = [
+    path.resolve(__dirname, '../../..'), // apps/server/{src,dist} → 仓库根或便携包根
+    path.resolve(__dirname, '../../../..')
+  ];
+  const candidates: string[] = [];
+  for (const root of roots) {
+    candidates.push(path.join(root, 'runtime', 'poppler', 'bin', exe));
+    candidates.push(path.join(root, 'tools', 'poppler', 'bin', exe));
+  }
+  return candidates;
+}
+
+/**
+ * 解析 pdftoppm：显式配置（PDFTOPPM_BIN）> 包内自带 > PATH。
+ * 显式配置无效时直接报错，不静默改用其它渲染器——否则用户以为配置生效，实际走了别的路径。
+ */
+export function resolvePdftoppmBin(): { file: string; kind: 'pdftoppm-env' | 'pdftoppm-bundled' | 'pdftoppm-path' } | null {
+  const configured = process.env.PDFTOPPM_BIN?.trim();
+  if (configured) {
+    if (!isRegularFile(configured)) {
+      throw Object.assign(
+        new Error(`PDFTOPPM_BIN 指向的 pdftoppm 不存在：${configured}。请修正该配置，或删除它以改用自动探测。`),
+        { code: 'PDFTOPPM_INVALID' }
+      );
+    }
+    return { file: configured, kind: 'pdftoppm-env' };
+  }
+  for (const candidate of bundledPdftoppmCandidates()) {
+    if (isRegularFile(candidate)) return { file: candidate, kind: 'pdftoppm-bundled' };
+  }
+  const onPath = executableOnPath('pdftoppm');
+  if (onPath) return { file: onPath, kind: 'pdftoppm-path' };
+  return null;
+}
+
+/** 所选 Python 是否自带 PyMuPDF（1.27 起顶层模块名改为 pymupdf，旧版仍叫 fitz）。 */
+async function pythonHasPymupdf(): Promise<boolean> {
+  try {
+    await execPythonAsync(['-c', 'import pymupdf'], { timeout: 8000 });
+    return true;
+  } catch {
+    try {
+      await execPythonAsync(['-c', 'import fitz'], { timeout: 8000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * 扫描 PDF 的能力自检：只报告「有没有可用渲染器」，不做真实渲染。
+ * 结果缓存 10 分钟，避免 /api/health 反复拉起子进程。
+ */
+export async function getPdfRendererStatus(force = false): Promise<PdfRendererStatus> {
+  if (!force && cachedPdfRenderer && Date.now() - cachedPdfRenderer.at < 10 * 60_000) {
+    return cachedPdfRenderer.status;
+  }
+  let status: PdfRendererStatus;
+  try {
+    const bin = resolvePdftoppmBin();
+    if (bin) {
+      status = { ok: true, kind: bin.kind, detail: bin.file };
+    } else if (await pythonHasPymupdf()) {
+      status = { ok: true, kind: 'pymupdf', detail: '所选 Python 内置 PyMuPDF' };
+    } else if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sips')) {
+      status = { ok: true, kind: 'sips', detail: '/usr/bin/sips（仅能渲染首页）' };
+    } else {
+      status = {
+        ok: false,
+        kind: 'none',
+        detail: '未找到 PDF 渲染器：请设置 PDFTOPPM_BIN 指向 pdftoppm.exe，或把 pdftoppm 加入 PATH，或为所选 Python 安装 pymupdf。'
+      };
+    }
+  } catch (error) {
+    status = { ok: false, kind: 'none', detail: error instanceof Error ? error.message : String(error) };
+  }
+  cachedPdfRenderer = { status, at: Date.now() };
+  return status;
+}
+
+/** 测试用：清空渲染器探测缓存。 */
+export function resetPdfRendererCache(): void {
+  cachedPdfRenderer = null;
 }
 
 function runExecFile(bin: string, args: string[], timeout = 60_000): Promise<void> {
@@ -339,11 +462,11 @@ export async function renderPdfFirstPagesToPngs(
   const limit = Math.max(1, Math.floor(maxPages));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'litigation-pdf-png-'));
   try {
-    const pdftoppm = detectPdftoppmBin();
+    const pdftoppm = resolvePdftoppmBin();
     if (pdftoppm) {
       try {
         const prefix = path.join(workDir, 'page');
-        await runExecFile(pdftoppm, ['-png', '-r', '150', '-f', '1', '-l', String(limit), pdfAbsPath, prefix]);
+        await runExecFile(pdftoppm.file, ['-png', '-r', '150', '-f', '1', '-l', String(limit), pdfAbsPath, prefix]);
         const pngs = fs
           .readdirSync(workDir)
           .filter((name) => /^page-\d+\.png$/i.test(name))
@@ -365,15 +488,20 @@ export async function renderPdfFirstPagesToPngs(
     }
 
     try {
+      // PyMuPDF 1.27 起顶层模块名改为 pymupdf，旧别名 fitz 已移除，两个都要试。
       const pyScript = [
-        'import sys, os, fitz',
+        'import sys, os',
+        'try:',
+        '    import pymupdf as fitz',
+        'except ImportError:',
+        '    import fitz',
         'pdf_path, out_dir, limit = sys.argv[1], sys.argv[2], int(sys.argv[3])',
         'doc = fitz.open(pdf_path)',
         'for i in range(min(limit, len(doc))):',
         '    pix = doc[i].get_pixmap(dpi=150)',
         '    pix.save(os.path.join(out_dir, f"py-{i+1}.png"))'
       ].join('\n');
-      await runExecFile('python3', ['-c', pyScript, pdfAbsPath, workDir, String(limit)]);
+      await execPythonAsync(['-c', pyScript, pdfAbsPath, workDir, String(limit)], { timeout: 60_000 });
       const pyPngs = fs
         .readdirSync(workDir)
         .filter((name) => /^py-\d+\.png$/i.test(name))
@@ -397,7 +525,11 @@ export async function renderPdfFirstPagesToPngs(
       }
     }
 
-    throw new Error(`无法将扫描 PDF 渲染为图片（目录缓存：${cacheDir}）`);
+    throw new Error(
+      '无法将扫描 PDF 渲染为图片。请设置 PDFTOPPM_BIN 指向 pdftoppm.exe，'
+      + '或把 pdftoppm 加入 PATH，或为所选 Python 安装 pymupdf。'
+      + `（目录缓存：${cacheDir}）`
+    );
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

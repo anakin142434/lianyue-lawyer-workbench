@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -447,7 +449,41 @@ def display(s):
             "notice":"本地记录不证明线上状态；须依据真实界面/获授权 API 回执核对。未决操作不可重复。"}
 
 
+@contextmanager
+def exclusive_lock(folder):
+    """跨平台排他锁：POSIX 用 fcntl.flock，Windows 用 msvcrt.locking。"""
+    with open(folder/".lock","a",encoding="utf-8") as lock:
+        if os.name == "nt":
+            import msvcrt
+            import time
+            while True:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def main():
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="cmd",required=True)
     prepare=sub.add_parser("prepare"); prepare.add_argument("input"); prepare.add_argument("run_dir"); prepare.add_argument("--revision-of")
@@ -472,9 +508,7 @@ def main():
     try:
         if a.cmd=="prepare":
             folder.mkdir(parents=True,exist_ok=True)
-        import fcntl
-        with open(folder/".lock","a",encoding="utf-8") as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
+        with exclusive_lock(folder):
             state_path=folder/"state.json"
             if a.cmd=="prepare":
                 if state_path.exists() and load(state_path)["status"] not in ("draft","ready"):
