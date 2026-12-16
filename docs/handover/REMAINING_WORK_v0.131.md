@@ -1,17 +1,17 @@
-# 后续待办总表（截至 2026-12-16，v0.174 · B 侧协作基线）
+# 后续待办总表（截至 2026-12-16，v0.131 · B 侧协作基线）
 
 - **文档编制日期**：2026-12-16
 - **状态统计截止**：PR #1 最新分支状态（见下）
 - **适用分支**：`feat/b0-docchain-module5`（基于远端 `main` 的 `3479e61`，当前远端 `main` 仍为 v0.130）
-- **关联文档**：[HANDOVER_v0.174.md](HANDOVER_v0.174.md)、[docs/architecture/modules.md](../architecture/modules.md)、[docs/TEAM_COLLAB_GUIDE.md](../TEAM_COLLAB_GUIDE.md)、[docs/AI_WORK_DISCIPLINE.md](../AI_WORK_DISCIPLINE.md)、[AGENTS.md](../../AGENTS.md)
+- **关联文档**：[HANDOVER_v0.131.md](HANDOVER_v0.131.md)、[docs/architecture/modules.md](../architecture/modules.md)、[docs/TEAM_COLLAB_GUIDE.md](../TEAM_COLLAB_GUIDE.md)、[docs/AI_WORK_DISCIPLINE.md](../AI_WORK_DISCIPLINE.md)、[AGENTS.md](../../AGENTS.md)
 - **用途**：给下一次新会话直接接手；本轮已完成的迁移进度、遗留冲突、下一步顺序和本机环境坑都在此登记。
 
 ## 〇、新会话直接入口
 
 1. 进入克隆副本：`E:\ds workstation\station 1\lianyue-lawyer-workbench-git`
-2. 先读：`AGENTS.md`、`docs/AI_WORK_DISCIPLINE.md`、`docs/architecture/modules.md`、`docs/handover/HANDOVER_v0.174.md`、本文件。
+2. 先读：`AGENTS.md`、`docs/AI_WORK_DISCIPLINE.md`、`docs/architecture/modules.md`、`docs/handover/HANDOVER_v0.131.md`、本文件。
 3. 当前分支：`feat/b0-docchain-module5`；PR：[jvjungo-beep/lianyue-lawyer-workbench#1](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/pull/1)（open，非 draft，未合并）。
-4. 当前已提交代码：`bdf90e7`（B 侧代码/模板/生成器迁移）、`4110ea9`（交接与版本记录）、`2dd1b9f`（PR 状态登记）；本文件与入口补充会落在该分支的最新文档提交中。
+4. 当前已提交代码：`bdf90e7`（B 侧代码/模板/生成器迁移）、`4110ea9`（交接与版本记录）、`2dd1b9f`（PR 状态登记）、`3d6f358`（后续待办总表与入口链接）；其后为 v0.174→v0.131 改号与三项决策记录提交。
 5. **不要**把本地目录 `lianyue-lawyer-workbench-main` 当成完整源码：它只有部分 B0 修改，相关测试会失败。已通过测试的本地来源是 `versions/v0.172-20261215224419.zip`；本轮迁移已完成，不需要重复整包覆盖。
 6. **不要**直接修改 `main`、不要 force push；分支 + PR 是本项目已确认的协作方式。
 
@@ -21,7 +21,8 @@
 | :--- | :--- |
 | 远端 `main` | `3479e61`（v0.130） |
 | 本分支 PR | #1 open，尚未合并；由 `529138615-cmyk` 创建 |
-| 版本 | 分支内版本文档已统一为 **v0.174**（建议统一基线号）；尚未打 tag、未发布 Release |
+| 版本 | 已按用户 2026-12-16 拍板统一为 **v0.131**（远端下一号，替代迁移初版 v0.174）；尚未打 tag、未发布 Release |
+| 路线与门禁决策 | OCR 继续使用远端 **PRO 4000**（连越 OCR 不迁移）；测试门禁在 **Windows** 运行，代码与测试保持 **macOS 兼容**（用户 2026-12-16 拍板） |
 | 已迁移内容 | 成员 B 的 B0：C1 文档入口收敛（preview/register/reparse 零 OCR/视觉调用）+ 模块 5 模板治理/逐人当事人/字段校验/生成留痕；保留远端 8+1 架构、`nutstoreGuard`、协作文档与 v0.130 修复 |
 | 已保留未动 | A 侧模块 1/2/3/8 路由与不相关文件；远端 PRO 4000 OCR 路径；模块 4/6/7 原有骨架 |
 | 构建 | 四包 `pnpm build` exit 0（web 1848 modules） |
@@ -33,21 +34,21 @@
 | 编号 | 事项 | 归属/依赖 | 状态 | 说明/验收 |
 | :--- | :--- | :--- | :--- | :--- |
 | P0-1 | 查看 PR #1 评审意见并响应；如 `main` 前进则 rebase/合并，重跑构建与测试 | 本分支作者 + 集成负责人 | 待评论/待 review | 只在 PR 分支上解决评审；不直接推 `main`；不 force push `main` |
-| P0-2 | 合并后版本收口：确认 v0.174 还是改号，写最终交接/索引，打 annotated tag，按项目约定发布 | 集成负责人 + 用户 | 待合并后 | 若决定在远端沿用下一号（v0.131）而非 v0.174，须在合并前同步修改版本文件再重打标签；**当前 PR 尚未打 tag** |
-| P0-3 | Windows 测试门禁决策：服务端 75 项与 Python 5F+9E 的远端既有失败是修平台还是规定在 macOS 跑全量 | 用户/A+B | 待拍板 | 详见第五节；这些不是本 PR 迁移引入，但会阻塞「全绿」口径 |
-| P0-4 | 模块 6 旧能力迁移方向拍板：远端 PRO 4000 / MinerU 与本地 v0.172 连越 OCR + 抽取/画像候选/证据规则如何取舍 | 用户 + 仓库所有者 + B | 待拍板 | 这是下一阶段最大分叉；未拍板前不要动 Layer 0 OCR 配置与 A 侧 `config/db/routes/system` |
+| P0-2 | 合并后版本收口：写最终交接/索引，打 annotated tag，按项目约定发布 | 集成负责人 + 用户 | 版本号已定 **v0.131**（改号完成）；待合并后打 tag | 合并后按 v0.131 打 annotated tag；**当前 PR 尚未打 tag** |
+| P0-3 | Windows 测试门禁：服务端 75 项与 Python 5F+9E 的远端既有失败 | 用户/A+B | 已拍板：门禁在 Windows 跑、兼容 macOS；既有失败仍需修复 | 不能改到 macOS 跑全量规避；修复另行排期/PR，详见第五节 |
+| P0-4 | 模块 6 旧能力迁移方向：远端 PRO 4000 与本地 v0.172 连越 OCR + 抽取/画像候选/证据规则如何取舍 | 用户 + 仓库所有者 + B | 已拍板：远端继续使用 PRO 4000，连越 OCR 不迁移 | 后续抽取/画像候选/证据规则按 PRO 4000 路线拆独立 PR；涉及 Layer 0 配置与 A 侧 `config/db/routes/system` 时先与 A 对齐 |
 | P0-5 | 模板缺口是否补制（风险告知书、电子送达地址确认书、常法配套材料、公司委托补充文件、刑事被害人代理手续等） | 律师/用户 + B | 待确认 | 只登记，不擅自制作；模板注册表校验 `verification.ok=true` 的 23 份模板已冻结 |
 
 ## 三、成员 B 的后续事项（模块 4/5/6/7 + B 的 Layer 0 文档链）
 
 ### 3.1 模块 6：既有能力对齐（本地 v0.172 中被本 PR 暂缓的部分）
 
-本 PR 只迁移了 **C1 预览防外呼守卫**，没有迁移本地 v0.172 中较旧的模块 6 功能。新会话先与负责人拍板 P0-4，再拆成独立 PR：
+本 PR 只迁移了 **C1 预览防外呼守卫**，没有迁移本地 v0.172 中较旧的模块 6 功能。OCR 路线已拍板为 **PRO 4000**，后续按该路线拆成独立 PR：
 
 | 事项 | 涉及本地文件/资产 | 冲突/前置 | 备注 |
 | :--- | :--- | :--- | :--- |
-| OCR 提供方对齐（连越 OCR vs 远端 PRO 4000 / MinerU） | `lianyueOcrClient.ts`、`config.ts` OCR 配置、`routes/system.ts` 设置/健康探活、`docParser.ts`、前端设置页 OCR 状态 | 与远端 AGENTS 当前 PRO 4000 口径直接冲突；需要先定唯一路线，不能双通道并存 | 本地 B 施工方案写的是「继续走既有连越 OCR 显式入口」；远端 AGENTS 也写「不新增 provider」。必须先拍板 |
-| 案卷要素抽取六段管线 | `extraction/{keyPages,fieldWindows,quoteVerify,conflicts}.ts`、`shared/extraction.ts`、`caseProfileExtractor.ts`、`profileCandidates.ts`、`case_profile_candidates` 表/API | 依赖 OCR 提供方、`db.ts` 新表与 A 的迁移基座；前端依赖本地旧 App 结构 | 含 `extractionPipelineV145`、`extractionSedimentV146`、`sharedExtractionV145` 等测试 |
+| OCR 提供方对齐（已拍板：继续使用 PRO 4000） | `docParser.ts`、`config.ts` OCR 配置、`routes/system.ts` 设置/健康探活、前端设置页 OCR 状态 | 已定唯一路线 PRO 4000；连越 OCR（`lianyueOcrClient.ts`）不迁移、不双通道并存 | 2026-12-16 用户拍板；后续只在 PRO 4000 既有网关/同 Key 并发=1/页数体积限制内对齐，不新增 provider |
+| 案卷要素抽取六段管线 | `extraction/{keyPages,fieldWindows,quoteVerify,conflicts}.ts`、`shared/extraction.ts`、`caseProfileExtractor.ts`、`profileCandidates.ts`、`case_profile_candidates` 表/API | 依赖 PRO 4000 路线、`db.ts` 新表与 A 的迁移基座；前端依赖本地旧 App 结构 | 含 `extractionPipelineV145`、`extractionSedimentV146`、`sharedExtractionV145` 等测试 |
 | 画像候选「待确认」UI | `ProfileCandidateReview.tsx`、`profileCandidateReview.ts`、案件工作区接入 | 远端前端是旧结构（`App.tsx` 单体），本地已拆 `views/hooks`；不能直接整包覆盖 | 若要迁移，需作为 B 前端独立 PR 设计接入点 |
 | 证据目录规则增强 | `evidenceListRules.ts` 与 `routes/caseAnalysis.ts` 导出段 | 远端现有导出逻辑为内联版本；需要对比后按 B 模块 6 规则接线 | 与 `skills/evidence-list/SKILL.md` 保持同一规则 |
 | 刑事阅卷暂停/恢复补全 | `routes/caseAnalysis.ts`/`criminalReviewService.ts` 暂停路由（本地 v0.134 有 pause，远端的 B 路由只含 cancel/resume/abandon/ocr） | 远端 `criminalReviewService.ts` 与本地实现已分叉 | 先确认远端是否仍需 pause；需要时独立 PR |
@@ -90,7 +91,7 @@
 | 事项 | 说明 |
 | :--- | :--- |
 | B1 规范化迁移基座 | 远端目前 `db.ts` 采用内联建表/迁移风格，尚无 `schema_migrations`/`user_version` 编号 SQL 基座；B 的模块 6/4/7 新表若要落地，需先由 A 提供或确认替代方案。不要在 B 的 PR 里绕过基座直接写真实库 |
-| Windows 测试兼容 | 远端服务端/生成器基线在本机 Windows 上的 75 + 14 项失败（symlink/chmod/路径/清理/执行表工具）需要 A 决定是否统一修；本地快照已有部分 Windows 兼容改动（`winCompat.ts` 等），但不属于 B0，本分支未搬运 |
+| Windows 测试兼容 | 已拍板测试门禁在 Windows 运行、兼容 macOS；远端服务端/生成器基线在本机 Windows 上的 75 + 14 项失败（symlink/chmod/路径/清理/执行表工具）因此仍需修复，不能改到 macOS 跑全量规避；本地快照已有部分 Windows 兼容改动（`winCompat.ts` 等），但不属于 B0，本分支未搬运 |
 | 仓库治理 | 远端当前仍为 Public、`main` 无保护；按用户此前决定**暂不处理、不作为阻塞**。若后续 owner 变更策略，再统一处理 |
 | 当前分支不要混入 A 文件 | 本 PR 只触及 B 侧与必要共享类型/路由；后续 PR 若需改 `db.ts`、`config.ts`、`routes/system.ts`、`packages/shared`、前端公共入口，先与 A/owner 沟通，保持最小增量 |
 
@@ -134,6 +135,8 @@ $env:PYTHONIOENCODING='utf-8'; $env:PYTHONUTF8='1'
 | 生成器计算 | 1/1 pass | 1/1 pass | 通过 |
 | B 侧专项 | documentEntryGuard 4/4、templateGovernance 4/4、retainerRequiredSlots 1/1 | — | 通过 |
 
+**门禁口径（2026-12-16 拍板）**：全量测试在 Windows 运行，保持 macOS 兼容；上表 Windows 既有失败仍需修复，不能改到 macOS 跑全量规避。
+
 ## 六、红线与交付提醒
 
 - 所有改动走 B 侧功能分支 + PR；不要修改 `main`，不要 force push；PR #1 合并前不要把无关任务堆在同一分支。
@@ -142,3 +145,4 @@ $env:PYTHONIOENCODING='utf-8'; $env:PYTHONUTF8='1'
 - 删除类动作（文件/暂存/待办/日志/案件/模板缺口制作）必须先告知对象并取得用户二次确认。
 - 本轮没有启动/重启 3090，也没有做真机浏览器验收；PR 合并后部署负责人按环境实际情况补验并更新交接。
 - 模板缺口与模块 4/7 律师样板未定前不要擅自制作模板或编造业务字段。
+- OCR 继续使用 PRO 4000，不迁移连越 OCR；测试门禁在 Windows 运行、代码与测试保持 macOS 兼容；版本号统一按 v0.131。

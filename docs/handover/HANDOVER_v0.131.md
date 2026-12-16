@@ -1,8 +1,10 @@
-# HANDOVER v0.174（2026-12-16）— 协作基线统一：B 侧 C1 文档入口收敛与模块 5 模板治理迁移
+# HANDOVER v0.131（2026-12-16）— 协作基线统一：B 侧 C1 文档入口收敛与模块 5 模板治理迁移
 
 > 本文件是远端 `main`（v0.130）与本地 v0.172 B 侧已完成内容的统一基线迁移记录。本轮只迁移成员 B 负责的 Layer 0 文档链（C1）与模块 5（程序性材料生成）已改好且有测试覆盖的部分；不修改 A 侧模块 1/2/3/8，不覆盖远端 8+1 架构拆分、`nutstoreGuard` 与协作文档。
 >
-> **新会话接手请同时读取**：[REMAINING_WORK_v0.174.md](REMAINING_WORK_v0.174.md)（当前分支/PR 状态、待拍板事项、B 侧后续模块、环境与测试复跑命令）。
+> **新会话接手请同时读取**：[REMAINING_WORK_v0.131.md](REMAINING_WORK_v0.131.md)（当前分支/PR 状态、待拍板事项、B 侧后续模块、环境与测试复跑命令）。
+>
+> **版本与路线决策（用户 2026-12-16 确认）**：版本号采用远端下一号 **v0.131**（替代迁移初版 v0.174）；OCR 继续使用远端 **PRO 4000**，不迁移连越 OCR；测试门禁在 **Windows** 运行，代码与测试保持 **macOS 兼容**。
 
 ## 一、改动背景与思路
 
@@ -44,7 +46,7 @@
 | `apps/web/src/api/client.ts` | `ApiError` 携带 `missing`/`template`/`fieldPaths` 等结构化字段 |
 | `apps/web/src/api/retainer.ts` | 新增模板注册表、生成前校验、生成留痕三个 API 方法 |
 | `apps/web/src/components/CaseIntakeWizard.tsx`、`CaseIntakeFeeFields.tsx` | 接入统一 preflight 字段错误定位与逐人当事人 |
-| `README.md`、`CHANGELOG.md`、`AGENTS.md`、`docs/handover/README.md` | 版本号与交接入口同步至 v0.174 |
+| `README.md`、`CHANGELOG.md`、`AGENTS.md`、`docs/handover/README.md` | 版本号与交接入口同步至 v0.131 |
 
 ### 2.3 保留远端提交与边界
 
@@ -55,10 +57,10 @@
 ## 三、冲突与暂不迁移项（B 侧对齐说明）
 
 1. **路由拆分冲突**：本地 v0.172 的 retainer/template 端点在旧 `routes/cases.ts`/新增 `routes/templates.ts`；克隆端已拆为 `routes/retainer.ts` 与 `routes/system.ts`。本轮将模板治理注册为新 `routes/templates.ts`，其他 B 端点放入远端 B 侧路由，不触碰 A 侧路由。
-2. **OCR 提供方冲突**：本地 v0.172 已迁移到连越 OCR（`lianyueOcrClient`）并带案卷抽取/画像候选/证据规则等工作；远端仍为 PRO 4000 / MinerU 路线。本轮只迁移 C1 守卫并把预览策略接到远端现有文档解析，未迁移本地连越 OCR/抽取管线/画像确认 UI（涉及 Layer 0 配置、数据库表与 A 侧系统路由，另行立项/PR）。
+2. **OCR 提供方冲突**：本地 v0.172 已迁移到连越 OCR（`lianyueOcrClient`）并带案卷抽取/画像候选/证据规则等工作；远端仍为 PRO 4000 / MinerU 路线。本轮只迁移 C1 守卫并把预览策略接到远端现有文档解析，未迁移本地连越 OCR/抽取管线/画像确认 UI（涉及 Layer 0 配置、数据库表与 A 侧系统路由，另行立项/PR）。**已拍板（2026-12-16）**：远端统一使用 PRO 4000，连越 OCR 不迁移；模块 6 后续的抽取/画像候选/证据规则按 PRO 4000 路线以独立 PR 对齐。
 3. **模块 4/7**：本地 v0.172 只有施工方案，没有已完成实现；远端模块骨架保持原样。
 4. **官方 v0.172 工作目录不完整**：直接拷工作目录会引入未完成状态；本次只从 `versions/v0.172-*.zip` 中迁移已测试通过的 B0 文件，未整包覆盖远端。
-5. **版本号**：远端当前序列到 v0.130，本地快照到 v0.173。为避免同一版本号在两处代表不同内容，本次统一基线取下一个未占用版本 **v0.174**（本分支建议/采用值；若集成时确有其他安排，只需调整版本文件后可重新打标签）。
+5. **版本号**：远端当前序列到 v0.130，本地快照到 v0.173。迁移初版曾采用 v0.174；**用户 2026-12-16 拍板改用远端下一号 v0.131**，本轮已将版本文档、交接文件名与入口链接统一改为 v0.131；合并后按 v0.131 打 annotated tag。
 
 ## 四、接口与数据边界
 
@@ -76,6 +78,7 @@
 - **B 侧专项测试**：`documentEntryGuard.test.ts` 4/4、`templateGovernance.test.ts` 4/4、`retainerRequiredSlots.test.ts` 1/1 全通过；模板注册表 23 份 hash/槽位校验通过；六分支真实生成回读与留痕测试通过。
 - **服务端全量**：541 tests，466 pass，75 fail。与远端 main（v0.130）基线对比：基线 532 tests，449 pass，83 fail；本轮修复 9 个 retainerGeneration 用例，新增 9 个 B 侧用例全通过，无新增失败用例。剩余 75 项为远端自身在 Windows 环境下的既有问题（`symlink`/`chmod 0600`/POSIX 路径分隔符/测试后 `rmSync` EPERM 等），其中 `localCaseScanner.test.ts:454` 在隔离运行通过、全量并发时为临时目录残留导致的平台抖动；不是本轮 B 侧迁移引入。
 - **Python 生成器**：139 tests，5 failures / 9 errors；基线（v0.130）为 120 tests，同样 5 failures / 9 errors，失败均集中在 `test_execution_application`（缺少 `@oai/artifact-tool` / `EXECUTION_NODE_BINARY` 执行表环境），新增 19 个模板契约测试全部通过；`test_execution_calculation.mjs` 1/1 pass。需设置 `PYTHONIOENCODING=utf-8` 与 `PYTHONUTF8=1` 避免 Windows 控制台 GBK 编码报错。
+- **测试门禁决定（2026-12-16）**：全量测试门禁在 **Windows** 运行，代码与测试保持 **macOS 兼容**；上述 Windows 既有失败按该门禁口径仍需修复（另行排期），不能以改在 macOS 跑全量来规避。
 
 ## 六、未测 / 遗留
 
@@ -87,13 +90,13 @@
 ## 七、下一步建议
 
 1. 集成负责人审阅本分支 diff 后合并；合并后由集成负责人统一更新版本快照与 3090 部署（本环境为 Windows，3090 重启需按本机运行方式执行）。
-2. 在独立 PR 中处理模块 6 的 OCR/抽取/画像候选迁移（先给出与 PRO 4000 的取舍方案），不要与本 B0 迁移混在一个 PR。
+2. 在独立 PR 中按已拍板的 PRO 4000 路线对齐模块 6 的抽取/画像候选/证据规则（连越 OCR 不迁移），不要与本 B0 迁移混在一个 PR。
 3. 后续 B 侧按施工方案推进模块 6 事实底座、模块 4 合同审查、模块 7 文书起草，新表走 A 的迁移基座，不直接写真实库。
 
 ## 八、分支与 PR 状态
 
 - 分支：`feat/b0-docchain-module5`（基于远端 `main` 的 `3479e61`，v0.130）。
-- 提交：`bdf90e7`（代码与生成器/模板）、`4110ea9`（交接与版本记录）、`2dd1b9f`（PR 状态登记）；随后补记后续待办总表与入口链接的文档提交。
+- 提交：`bdf90e7`（代码与生成器/模板）、`4110ea9`（交接与版本记录）、`2dd1b9f`（PR 状态登记）、`3d6f358`（后续待办总表与入口链接）；其后为 v0.174→v0.131 改号与三项决策记录提交。
 - PR：[jvjungo-beep/lianyue-lawyer-workbench#1](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/pull/1)，状态 **open**，由 `529138615-cmyk` 创建，尚未合并。
-- 未直接推送 `main`，未创建/推送版本标签；标签与版本收口待 PR 审核合并后按协作流程处理。
-- 新会话接手材料：[REMAINING_WORK_v0.174.md](REMAINING_WORK_v0.174.md)。
+- 版本号已按用户决策确定为 **v0.131**（替代迁移初版的 v0.174）；未直接推送 `main`，未创建/推送版本标签；标签与版本收口待 PR 审核合并后按协作流程处理。
+- 新会话接手材料：[REMAINING_WORK_v0.131.md](REMAINING_WORK_v0.131.md)。
