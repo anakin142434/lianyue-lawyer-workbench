@@ -63,6 +63,11 @@ export const teamCollabApi = {
     req<DailyCaseLogBatch>('/api/case-logs/daily/assign', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry)
     }),
+  cancelDailyCaseLog: (entry: { batchId: string; itemId: string }) =>
+    req<{ ok: true; removedBatch: boolean }>(
+      `/api/case-logs/daily/${encodeURIComponent(entry.batchId)}/items/${encodeURIComponent(entry.itemId)}`,
+      { method: 'DELETE' }
+    ),
 
   // Team todos: local/private configuration and append-only shared records
   getTeamTodoOverview: () => req<TeamTodoOverview>('/api/team-todos'),

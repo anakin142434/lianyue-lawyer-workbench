@@ -12,7 +12,7 @@ const { runtimeConfig } = await import('../config.js');
 const { closeDb, getDb, saveCaseRow, setSkillOverride } = await import('../db.js');
 const { reconcileCaseFolders } = await import('../caseManager.js');
 const { getDailyCaseLogSkill, getSkillWithBody, listPublicSkills } = await import('../skillLoader.js');
-const { addCaseLog, assignDailyCaseLog, listCaseLogs, listPendingDailyCaseLogs, recordDailyCaseLog } = await import('../caseLogService.js');
+const { addCaseLog, assignDailyCaseLog, cancelDailyCaseLogItem, listCaseLogs, listPendingDailyCaseLogs, recordDailyCaseLog } = await import('../caseLogService.js');
 const { getTeamTodoOverview, updateTeamTodoConfig } = await import('../teamTodoService.js');
 
 const date = '2026-11-30';
@@ -427,4 +427,66 @@ test('案名提取当事人与关键词推荐候选案件，且不放宽自动�
   assert.deepEqual(refreshed.items[0].candidates.map((item) => item.caseId), ['case-lan']);
   assert.deepEqual(refreshed.items[1].candidates.map((item) => item.caseId), ['case-jia-2', 'case-jia-1', 'case-jia-3']);
   assert.deepEqual(refreshed.items[2].candidates.map((item) => item.caseId), ['case-peng']);
+});
+
+test('待归口记录可单项撤销，同批已归口日志保留且不能误撤销', async () => {
+  seedCase('case-a', '云帆设备买卖争议');
+  const fragments = [
+    { content: '暂不决定归属的内部沟通。', reference: null },
+    { content: '云帆设备买卖争议：核对付款回单。', reference: '云帆设备买卖争议' }
+  ];
+  respond = () => completion(fragments);
+  const batch = await recordDailyCaseLog({
+    date,
+    text: fragments.map((item) => item.content).join('\n'),
+    operationId: 'cancel-one-preserve-logged'
+  });
+  const pendingItem = batch.items.find((item) => item.status === 'pending');
+  const loggedItem = batch.items.find((item) => item.status === 'logged');
+  assert.ok(pendingItem);
+  assert.ok(loggedItem);
+
+  assert.deepEqual(cancelDailyCaseLogItem({ batchId: batch.id, itemId: pendingItem.id }), {
+    ok: true, batchId: batch.id, itemId: pendingItem.id, removedBatch: false
+  });
+  assert.deepEqual(listPendingDailyCaseLogs(), []);
+  assert.deepEqual(listCaseLogs(undefined, date).map((item) => item.content), [loggedItem.content]);
+  assert.throws(
+    () => cancelDailyCaseLogItem({ batchId: batch.id, itemId: loggedItem.id }),
+    { statusCode: 409 }
+  );
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM daily_case_log_batches').get()?.n, 1);
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM daily_case_log_items').get()?.n, 1);
+  assert.equal(listCaseLogs(undefined, date).length, 1);
+});
+
+test('全部待归口撤销后清理空批次，可用原操作标识重新记录', async () => {
+  const fragments = [
+    { content: '第一条暂不归口的事项。', reference: null },
+    { content: '第二条暂不归口的事项。', reference: null }
+  ];
+  const input = {
+    date,
+    text: fragments.map((item) => item.content).join('\n'),
+    operationId: 'cancel-all-then-retry'
+  };
+  respond = () => completion(fragments);
+  const batch = await recordDailyCaseLog(input);
+  assert.ok(batch.items.every((item) => item.status === 'pending'));
+
+  assert.equal(cancelDailyCaseLogItem({ batchId: batch.id, itemId: batch.items[0].id }).removedBatch, false);
+  assert.deepEqual(
+    listPendingDailyCaseLogs().flatMap((entry) => entry.items.filter((item) => item.status === 'pending').map((item) => item.id)),
+    [batch.items[1].id]
+  );
+  assert.equal(cancelDailyCaseLogItem({ batchId: batch.id, itemId: batch.items[1].id }).removedBatch, true);
+  assert.deepEqual(listPendingDailyCaseLogs(), []);
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM daily_case_log_batches').get()?.n, 0);
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM daily_case_log_items').get()?.n, 0);
+
+  const retried = await recordDailyCaseLog(input);
+  assert.notEqual(retried.id, batch.id);
+  assert.equal(retried.items.length, 2);
+  assert.ok(retried.items.every((item) => item.status === 'pending'));
+  assert.equal(requests.length, 2);
 });

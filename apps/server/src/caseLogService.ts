@@ -823,3 +823,24 @@ async function doAssignUnengagedDailyCaseLog(batchId: string, itemId: string): P
     return toBatch(db, batch);
   });
 }
+
+export function cancelDailyCaseLogItem(input: { batchId: string; itemId: string }): { ok: true; batchId: string; itemId: string; removedBatch: boolean } {
+  if (!input || typeof input !== 'object') throw new CaseLogError('请选择需要撤销的待归口记录');
+  const { batchId, itemId } = input;
+  requireId(batchId);
+  requireId(itemId);
+  if (pendingUnengagedAssignments.has(itemId)) throw new CaseLogError('该事项正在记入团队待办，请等待完成后再处理', 409);
+  const db = getDb();
+  return writeTransaction(db, () => {
+    const batch = db.prepare('SELECT id FROM daily_case_log_batches WHERE id = ?').get(batchId) as { id: string } | undefined;
+    const item = db.prepare(`SELECT i.id, l.id AS log_id FROM daily_case_log_items i
+      LEFT JOIN case_logs l ON l.daily_item_id = i.id
+      WHERE i.batch_id = ? AND i.id = ?`).get(batchId, itemId) as { id: string; log_id: string | null } | undefined;
+    if (!batch || !item) throw new CaseLogError('未找到该批次中的待归口记录', 404);
+    if (item.log_id) throw new CaseLogError('该事项已经归口，不能作为待归口记录撤销', 409);
+    db.prepare('DELETE FROM daily_case_log_items WHERE id = ?').run(itemId);
+    const removedBatch = db.prepare('SELECT COUNT(*) AS n FROM daily_case_log_items WHERE batch_id = ?').get(batchId)?.n === 0;
+    if (removedBatch) db.prepare('DELETE FROM daily_case_log_batches WHERE id = ?').run(batchId);
+    return { ok: true as const, batchId, itemId, removedBatch };
+  });
+}

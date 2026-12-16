@@ -4,6 +4,7 @@ import { localDateString, type CaseLogEntry, type CaseSummary, type DailyCaseLog
 import { api } from '../api';
 import { SearchableCaseSelect } from './SearchableCaseSelect';
 import { useWorkAuthor } from '../workAuthor';
+import { removePendingDailyCaseLogItem } from '../dailyCaseLogPending';
 
 interface DailyCaseLogProps {
   cases: CaseSummary[];
@@ -17,6 +18,7 @@ export function DailyCaseLog({ cases, onOpenCase }: DailyCaseLogProps) {
   const [pending, setPending] = useState<DailyCaseLogBatch[]>([]);
   const [chosenCases, setChosenCases] = useState<Record<string, string>>({});
   const [unengagedItems, setUnengagedItems] = useState<Record<string, boolean>>({});
+  const [cancelTarget, setCancelTarget] = useState<{ batchId: string; itemId: string } | null>(null);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -85,6 +87,36 @@ export function DailyCaseLog({ cases, onOpenCase }: DailyCaseLogProps) {
     }
   }
 
+  async function cancelPending(content: string) {
+    if (!cancelTarget || working) return;
+    const target = cancelTarget;
+    setWorking(true);
+    setError('');
+    setMessage('');
+    try {
+      await api.cancelDailyCaseLog(target);
+      setPending((current) => removePendingDailyCaseLogItem(current, target.batchId, target.itemId));
+      setChosenCases((current) => {
+        const next = { ...current };
+        delete next[target.itemId];
+        return next;
+      });
+      setUnengagedItems((current) => {
+        const next = { ...current };
+        delete next[target.itemId];
+        return next;
+      });
+      setText((current) => current.trim() ? `${current.trimEnd()}\n${content}` : content);
+      submission.current = null;
+      setCancelTarget(null);
+      setMessage('已撤销，原文已放回编辑框，可以继续修改或记录其他工作。');
+    } catch (err) {
+      setError(`撤销失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setWorking(false);
+    }
+  }
+
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4" aria-label="记录日志">
       <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[#17243a]"><BookOpen className="h-4 w-4 text-[#a61e3c]" />记录日志</h2>
@@ -103,9 +135,44 @@ export function DailyCaseLog({ cases, onOpenCase }: DailyCaseLogProps) {
         const ordered = [...activeCases.filter((entry) => suggested.has(entry.id)), ...activeCases.filter((entry) => !suggested.has(entry.id))];
         return (
           <div key={item.id} className="mt-3 rounded-md border border-amber-200 bg-amber-50/60 p-3 text-xs">
-            <h3 className="font-medium text-slate-800">这条记录归到哪个案件？</h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-medium text-slate-800">这条记录归到哪个案件？</h3>
+              <button
+                type="button"
+                aria-label={`撤销此条：${item.content.slice(0, 30)}`}
+                disabled={working}
+                onClick={() => setCancelTarget({ batchId: batch.id, itemId: item.id })}
+                className="shrink-0 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] text-slate-600 hover:border-rose-300 hover:text-rose-700 disabled:opacity-50"
+              >
+                撤销此条
+              </button>
+            </div>
             <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{item.content}</p>
             {suggested.size > 0 && <p className="mt-1 text-slate-500">候选案件：{item.candidates.map((candidate) => candidate.caseName).join('、')}</p>}
+            {cancelTarget?.itemId === item.id && (
+              <div className="mt-2 rounded-md border border-rose-200 bg-white p-2.5" aria-label="撤销确认">
+                <p className="text-[11px] leading-5 text-slate-600">确定撤销这条待归口记录吗？原文会追加回上方编辑框；已保存的案件日志和团队待办不受影响。</p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    aria-label={`确认撤销：${item.content.slice(0, 30)}`}
+                    disabled={working}
+                    onClick={() => void cancelPending(item.content)}
+                    className="cursor-pointer rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700 disabled:opacity-50"
+                  >
+                    {working ? '撤销中…' : '确认撤销'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={working}
+                    onClick={() => setCancelTarget(null)}
+                    className="btn-secondary cursor-pointer px-3 py-1.5 text-[11px] disabled:opacity-50"
+                  >
+                    保留记录
+                  </button>
+                </div>
+              </div>
+            )}
             <label className="mt-2 flex w-fit items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
               <input
                 type="checkbox"

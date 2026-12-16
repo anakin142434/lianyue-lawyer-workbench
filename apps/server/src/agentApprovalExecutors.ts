@@ -1,6 +1,6 @@
 import { registerAgentExecutor } from './agentApprovals.js';
 import { bulkDismissCases, dismissCase } from './caseDismissalService.js';
-import { deleteCaseLog } from './caseLogService.js';
+import { cancelDailyCaseLogItem, deleteCaseLog } from './caseLogService.js';
 import { executeDeleteCaseTodosLogs } from './caseTodosLogsBatchService.js';
 import { closeCaseWatcher, deleteDocument } from './caseManager.js';
 import { deleteCaseRow } from './db.js';
@@ -36,6 +36,9 @@ export function registerAllAgentExecutors(): void {
 
   registerAgentExecutor('delete_case_log', (args: { caseId: string; logId: string }) =>
     deleteCaseLog(args.caseId, args.logId));
+
+  registerAgentExecutor('delete_daily_case_log_item', (args: { batchId: string; itemId: string }) =>
+    cancelDailyCaseLogItem(args));
 
   registerAgentExecutor('delete_case_todos_logs', (args: { caseId: string; deadlineIds: string[]; logIds: string[] }) =>
     executeDeleteCaseTodosLogs(args));

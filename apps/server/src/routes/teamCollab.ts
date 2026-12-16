@@ -199,6 +199,14 @@ export function registerTeamCollabRoutes(app: FastifyInstance): void {
     writeCaseLogs(reply, () => recordDailyCaseLog(req.body)));
   app.post<{ Body: Parameters<typeof assignDailyCaseLog>[0] }>('/api/case-logs/daily/assign', async (req, reply) =>
     writeCaseLogs(reply, () => assignDailyCaseLog(req.body)));
+  app.delete<{ Params: { batchId: string; itemId: string } }>('/api/case-logs/daily/:batchId/items/:itemId', async (req, reply) =>
+    writeCaseLogs(reply, () => withAgentApproval({
+      tool: 'delete_daily_case_log_item',
+      sessionKind: 'workbench',
+      sessionKey: 'daily-case-log',
+      args: { batchId: req.params.batchId, itemId: req.params.itemId },
+      userDirect: req.headers['x-litigation-direct-user'] === '1'
+    })));
 
   // Team todos: local/private configuration + append-only shared item/event records
   async function teamTodoRoute(reply: FastifyReply, action: () => unknown | Promise<unknown>) {
