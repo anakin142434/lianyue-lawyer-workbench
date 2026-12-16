@@ -1,6 +1,8 @@
 # HANDOVER v0.174（2026-12-16）— 协作基线统一：B 侧 C1 文档入口收敛与模块 5 模板治理迁移
 
 > 本文件是远端 `main`（v0.130）与本地 v0.172 B 侧已完成内容的统一基线迁移记录。本轮只迁移成员 B 负责的 Layer 0 文档链（C1）与模块 5（程序性材料生成）已改好且有测试覆盖的部分；不修改 A 侧模块 1/2/3/8，不覆盖远端 8+1 架构拆分、`nutstoreGuard` 与协作文档。
+>
+> **新会话接手请同时读取**：[REMAINING_WORK_v0.174.md](REMAINING_WORK_v0.174.md)（当前分支/PR 状态、待拍板事项、B 侧后续模块、环境与测试复跑命令）。
 
 ## 一、改动背景与思路
 
@@ -91,6 +93,7 @@
 ## 八、分支与 PR 状态
 
 - 分支：`feat/b0-docchain-module5`（基于远端 `main` 的 `3479e61`，v0.130）。
-- 提交：`bdf90e7`（代码与生成器/模板）、`4110ea9`（交接与版本记录）；随后补记本状态的小提交。
+- 提交：`bdf90e7`（代码与生成器/模板）、`4110ea9`（交接与版本记录）、`2dd1b9f`（PR 状态登记）；随后补记后续待办总表与入口链接的文档提交。
 - PR：[jvjungo-beep/lianyue-lawyer-workbench#1](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/pull/1)，状态 **open**，由 `529138615-cmyk` 创建，尚未合并。
 - 未直接推送 `main`，未创建/推送版本标签；标签与版本收口待 PR 审核合并后按协作流程处理。
+- 新会话接手材料：[REMAINING_WORK_v0.174.md](REMAINING_WORK_v0.174.md)。
