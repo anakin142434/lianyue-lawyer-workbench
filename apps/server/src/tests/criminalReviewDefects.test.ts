@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 import type { CriminalReviewModelGateway, CriminalReviewModelRequest } from '../criminalReviewService.js';
 import type { CriminalReviewRunRecord, CriminalReviewSourceRef } from '@litigation/shared';
 
@@ -19,7 +20,7 @@ after(async () => {
     return closable.close ? closable.close().catch(() => undefined) : Promise.resolve();
   }));
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 function fixture(name: string) {

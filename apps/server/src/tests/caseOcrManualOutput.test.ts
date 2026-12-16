@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-ocr-manual-output-')));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -11,7 +12,7 @@ const { runCaseIncrementalOcr, OCR_MANIFEST_REL } = await import('../caseOcrServ
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 interface ManifestEntryWithOutputProtection {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-preview-text-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -15,7 +16,7 @@ const { getDocumentPages } = await import('../db.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('首次预览扫描 PDF 不调用视觉模型或 OCR', async () => {

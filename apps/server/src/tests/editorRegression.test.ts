@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Document, Packer, Paragraph } from 'docx';
+import { makeDirLink, makeFileLink, removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-editor-regression-')));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -17,7 +18,7 @@ const { getDocument } = await import('../db.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 function conflictStatus(error: unknown): number | undefined {
@@ -32,7 +33,7 @@ test('普通登记、读写、新建目录逐级拒绝中间及标准目录 syml
   fs.writeFileSync(path.join(outside, 'inner', '外部.txt'), 'outside-original');
   fs.mkdirSync(path.join(rootPath, '07_客户补充材料', 'safe'), { recursive: true });
   fs.renameSync(path.join(rootPath, '07_客户补充材料', 'safe'), path.join(rootPath, '07_客户补充材料', 'safe-real'));
-  fs.symlinkSync(outside, path.join(rootPath, '07_客户补充材料', 'safe'), 'dir');
+  makeDirLink(outside, path.join(rootPath, '07_客户补充材料', 'safe'));
 
   assert.throws(() => caseFiles.createCaseSubfolder(caseId, '07_客户补充材料/safe/inner', '不得创建'), /符号链接|普通|目录/);
   await assert.rejects(registerCaseFile(caseId, '07_客户补充材料/safe/inner/外部.txt', { previewOnly: true }), /符号链接|普通|目录/);
@@ -43,7 +44,7 @@ test('普通登记、读写、新建目录逐级拒绝中间及标准目录 syml
   const registered = await registerCaseFile(caseId, '07_客户补充材料/safe-real/说明.txt', { previewOnly: true });
   fs.renameSync(path.join(rootPath, '07_客户补充材料', 'safe-real'), path.join(rootPath, '07_客户补充材料', 'safe-original'));
   fs.writeFileSync(path.join(outside, '说明.txt'), 'outside-registered');
-  fs.symlinkSync(outside, path.join(rootPath, '07_客户补充材料', 'safe-real'), 'dir');
+  makeDirLink(outside, path.join(rootPath, '07_客户补充材料', 'safe-real'));
   await assert.rejects(readTextContent(registered.document.id), /符号链接|普通|目录/);
 
   const moveSafely = (caseFiles as unknown as {
@@ -119,7 +120,7 @@ test('原件下载打开不跟随事后换上的符号链接', () => {
   const outside = path.join(storage, 'outside-raw.txt');
   fs.writeFileSync(outside, 'outside-bytes');
   fs.rmSync(sourcePath);
-  fs.symlinkSync(outside, sourcePath);
+  makeFileLink(outside, sourcePath);
   assert.throws(() => caseFiles.openSafeCaseReadStream(rootPath, relPath), /符号链接|普通|目录/);
   assert.equal(fs.readFileSync(outside, 'utf-8'), 'outside-bytes');
 });

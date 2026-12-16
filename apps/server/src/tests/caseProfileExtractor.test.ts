@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-profile-extract-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -12,7 +13,7 @@ const { extractCaseProfileFromMaterials, mergeExtractedProfile } = await import(
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('概况从本地案卷补读并只填写空缺字段', async () => {
