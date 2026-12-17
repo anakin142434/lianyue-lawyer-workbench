@@ -7,3 +7,6 @@ export * from './kinglexFiling.js';
 
 export * from './retainerAgentTool.js';
 export * from './caseNumber.js';
+// 抽取改造：文书判型/角色词与抽取候选/冲突类型
+export * from './docKind.js';
+export * from './extraction.js';
