@@ -5,11 +5,32 @@ import type {
   CaseOcrRunRecord,
   CaseOcrStatusSummary,
   CaseProfile,
+  ProfileCandidate,
+  ProfileConflict,
+  RejectedProfileCandidate,
   CriminalReviewOcrResult,
   CriminalReviewPreflight,
   CriminalReviewStatusResult
 } from '@litigation/shared';
 import { req } from './client';
+
+/** 抽取候选确认表的返回体（与模块 6 候选接口对齐；接口落库待 B1 迁移基座）。 */
+export interface ProfileCandidateListResult {
+  caseId: string;
+  candidates: ProfileCandidate[];
+}
+
+export interface ProfileCandidateAcceptResult {
+  ok: true;
+  candidate: ProfileCandidate;
+  profile: CaseProfile | null;
+  manualOverride: boolean;
+}
+
+export interface ProfileCandidateRejectResult {
+  ok: boolean;
+  candidate: ProfileCandidate | null;
+}
 
 /** 模块 6：案卷梳理（增量 OCR、画像抽取、证据清单导出与刑事阅卷）。 */
 export const caseAnalysisApi = {
@@ -82,7 +103,50 @@ export const caseAnalysisApi = {
       diskReadCount: number;
       sources: Array<{ field: string; source: string; quote: string }>;
       message: string;
+      // 抽取改造后追加的确认区数据；服务端完全接入前仍声明为可选，面板按空值兜底。
+      conflicts?: ProfileConflict[];
+      candidates?: ProfileCandidate[];
+      rejected?: RejectedProfileCandidate[];
+      warnings?: string[];
+      truncated?: boolean;
     }>(`/api/cases/${encodeURIComponent(caseId)}/extract-profile`, { method: 'POST' }),
+
+  // 抽取候选确认表（与模块 6 候选接口逐字对应；接口落库待 B1 迁移基座）。
+  listProfileCandidates: (caseId: string, options: { status?: 'pending' | 'confirmed' | 'rejected' } = {}) => {
+    const status = options.status ? `?status=${encodeURIComponent(options.status)}` : '';
+    return req<ProfileCandidateListResult>(`/api/cases/${encodeURIComponent(caseId)}/profile-candidates${status}`);
+  },
+  acceptProfileCandidate: (
+    caseId: string,
+    candidateId: string,
+    options: { overwriteManual?: boolean; decidedBy?: string } = {}
+  ) =>
+    req<ProfileCandidateAcceptResult>(
+      `/api/cases/${encodeURIComponent(caseId)}/profile-candidates/${encodeURIComponent(candidateId)}/accept`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // overwriteManual 必须显式为 true 才会覆盖律师手填值；缺省一律按 false 发送。
+        body: JSON.stringify({
+          overwriteManual: options.overwriteManual === true,
+          ...(options.decidedBy ? { decidedBy: options.decidedBy } : {})
+        })
+      }
+    ),
+  rejectProfileCandidate: (caseId: string, candidateId: string, options: { decidedBy?: string } = {}) =>
+    req<ProfileCandidateRejectResult>(
+      `/api/cases/${encodeURIComponent(caseId)}/profile-candidates/${encodeURIComponent(candidateId)}/reject`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(options.decidedBy ? { decidedBy: options.decidedBy } : {}) })
+      }
+    ),
+  reopenProfileCandidate: (caseId: string, candidateId: string) =>
+    req<ProfileCandidateRejectResult>(
+      `/api/cases/${encodeURIComponent(caseId)}/profile-candidates/${encodeURIComponent(candidateId)}/reopen`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+    ),
 
   generateEvidenceList: (caseId: string, documentIds?: string[]) => req<{ document: CaseDocument }>(`/api/cases/${encodeURIComponent(caseId)}/export/evidence-list`, {
     method: 'POST',
