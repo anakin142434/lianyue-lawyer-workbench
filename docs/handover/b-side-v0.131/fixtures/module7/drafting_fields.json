@@ -1,0 +1,115 @@
+{
+  "schema": "b-now-synthetic-v1",
+  "privacy": "虚构当事人/律师/事实，仅作模块 7 字段与来源关系测试夹具；不代表真实法律文书格式。",
+  "caseId": "demo-case-0001",
+  "lawyerRoster": [
+    {
+      "lawyerId": "lawyer-demo-001",
+      "name": "测试律师甲",
+      "firmName": "示例律师事务所",
+      "licenseNo": "示例执业证号0001",
+      "phone": "000-0000-0000"
+    },
+    {
+      "lawyerId": "lawyer-demo-002",
+      "name": "测试律师乙",
+      "firmName": "示例律师事务所",
+      "licenseNo": "示例执业证号0002",
+      "phone": "000-0000-0000"
+    }
+  ],
+  "confirmedFacts": [
+    {
+      "factId": "fact-demo-001",
+      "factType": "timeline",
+      "statement": "2025年3月1日，测试甲与示例乙科技有限公司签订《示例采购合同》。",
+      "source": {
+        "docId": "doc-demo-001",
+        "page": 2,
+        "quote": "2025年3月1日，原告与被告签订《示例采购合同》"
+      }
+    },
+    {
+      "factId": "fact-demo-002",
+      "factType": "claim",
+      "statement": "原告请求被告支付货款人民币10000元及违约金100元。",
+      "source": {
+        "docId": "doc-demo-001",
+        "page": 2,
+        "quote": "支付货款人民币10000元及违约金100元"
+      }
+    }
+  ],
+  "excludedFacts": [
+    {
+      "factId": "fact-demo-003",
+      "status": "candidate",
+      "note": "未确认，不得进入文书"
+    },
+    {
+      "factId": "fact-demo-004",
+      "status": "stale",
+      "note": "原文变化，不得进入文书"
+    }
+  ],
+  "templates": {
+    "lawyer_letter": {
+      "requiredFields": [
+        "addresseeName",
+        "senderName",
+        "facts",
+        "demand",
+        "deadline",
+        "lawyerId",
+        "letterDate"
+      ],
+      "factBoundFields": [
+        "facts"
+      ],
+      "manualOnlyFields": [
+        "addresseeAddress",
+        "demand",
+        "deadline"
+      ],
+      "note": "字段是否必填与格式待 D-D6 律师确认。"
+    },
+    "property_preservation_application": {
+      "requiredFields": [
+        "applicant",
+        "respondent",
+        "requests",
+        "factsAndReasons",
+        "court",
+        "lawyerId",
+        "applicationDate"
+      ],
+      "factBoundFields": [
+        "factsAndReasons"
+      ],
+      "manualOnlyFields": [
+        "requests",
+        "preservationClues",
+        "guarantee"
+      ],
+      "note": "保全标的/金额/线索必须律师手填；不得自动生成。"
+    }
+  },
+  "rejectionCases": [
+    {
+      "case": "缺少 confirmed 事实却生成",
+      "expected": "400 + 字段/事实缺失定位，不生成文件"
+    },
+    {
+      "case": "模板缺必填字段",
+      "expected": "400 + missing/fieldPaths，不生成文件"
+    },
+    {
+      "case": "引用 candidate/stale 事实",
+      "expected": "服务端拒绝绑定"
+    },
+    {
+      "case": "模型不可用",
+      "expected": "规则/手填路径仍可生成；不静默编造"
+    }
+  ]
+}
