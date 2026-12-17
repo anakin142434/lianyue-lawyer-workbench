@@ -9,8 +9,11 @@ import type {
   KinglexSessionStatus,
   LawyerProfile,
   LawyerTitle,
+  RetainerFieldValidationResult,
   RetainerGenerateRequest,
-  RetainerGenerateResult
+  RetainerGenerateResult,
+  RetainerTemplateGenerationRecord,
+  RetainerTemplateRegistryReport
 } from '@litigation/shared';
 import { req } from './client';
 
@@ -38,6 +41,15 @@ export const retainerApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     }),
+  getRetainerTemplateRegistry: () => req<RetainerTemplateRegistryReport>('/api/retainer-templates'),
+  validateRetainerRequest: (caseId: string, payload: Partial<RetainerGenerateRequest>) =>
+    req<RetainerFieldValidationResult>(`/api/cases/${encodeURIComponent(caseId)}/retainer/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  listTemplateGenerations: (caseId: string) =>
+    req<{ caseId: string; records: RetainerTemplateGenerationRecord[] }>(`/api/cases/${encodeURIComponent(caseId)}/template-generations`),
 
   // ─── 金助理立案 ──────────────────────────────────────
   kinglexOpenSession: () => req<KinglexSessionStatus>('/api/kinglex/session/open', { method: 'POST' }),

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { type FilingDraft, type KinglexFilingStep, FilingInputError } from '@litigation/shared';
+import { replyRetainerError } from './shared.js';
 import {
   createLawyer,
   deleteLawyer,
@@ -47,11 +48,7 @@ export function registerRetainerRoutes(app: FastifyInstance): void {
     try {
       return await generateRetainerDocuments({ ...(req.body || {}), caseId: req.params.caseId } as Parameters<typeof generateRetainerDocuments>[0]);
     } catch (error) {
-      // 输入校验错误返回 400，生成器/磁盘等系统错误仍按 500 抛出
-      if (error instanceof RetainerInputError || error instanceof FilingInputError) {
-        return reply.code(400).send({ message: error.message });
-      }
-      throw error;
+      return replyRetainerError(reply, error);
     }
   });
 
@@ -59,10 +56,7 @@ export function registerRetainerRoutes(app: FastifyInstance): void {
     try {
       return await generateAgentRetainerDocuments(req.params.caseId, req.body);
     } catch (error) {
-      if (error instanceof RetainerInputError || error instanceof FilingInputError) {
-        return reply.code(400).send({ message: error.message });
-      }
-      throw error;
+      return replyRetainerError(reply, error);
     }
   });
 

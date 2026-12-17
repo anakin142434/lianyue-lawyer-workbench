@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RETAINER_PARTY_LIMIT, buildRetainerParties, composeRetainerPartyFields, createPartyDraft,
+  criminalClientFieldsFromParties, isBlankPartyDraft, partyDraftNames, partyDraftsFromNames,
+  partyNamesMismatchError, retainerPartyPlaintiff, retainerPartyType, usableCaseNo,
+  validateRetainerPartyDrafts
+} from './retainerParties';
+
+const individual = (id: string, patch: Parameters<typeof createPartyDraft>[1] = {}) =>
+  createPartyDraft(id, { partyType: 'individual', ...patch });
+const organization = (id: string, patch: Parameters<typeof createPartyDraft>[1] = {}) =>
+  createPartyDraft(id, { partyType: 'organization', ...patch });
+
+test('未填明细时保持旧行为：不产生 parties、不报错', () => {
+  assert.equal(isBlankPartyDraft(createPartyDraft('a')), true);
+  assert.equal(isBlankPartyDraft(createPartyDraft('b', { name: '  ' })), true);
+  assert.deepEqual(validateRetainerPartyDrafts([createPartyDraft('a'), createPartyDraft('b')]), []);
+  const result = buildRetainerParties([]);
+  assert.deepEqual(result, { parties: [], errors: [], names: [] });
+  // 空白行被忽略后同样视为未填明细
+  assert.deepEqual(buildRetainerParties([createPartyDraft('a')]).parties, []);
+});
+
+test('两名当事人逐人结构化，混合主体字段与 RetainerPartyFact 一致', () => {
+  const drafts = [
+    individual('p1', {
+      name: '张三', idNo: '440301199001011234', relationship: '本人'
+    }),
+    organization('p2', {
+      name: '深圳市云帆科技有限公司', creditCode: '91440300MA5F1234XK',
+      legalRep: '李四', legalRepPosition: '董事长', relationship: '同一事故受害人'
+    })
+  ];
+  assert.deepEqual(validateRetainerPartyDrafts(drafts), []);
+  const { parties, errors, names } = buildRetainerParties(drafts);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(parties, [
+    { name: '张三', partyType: 'individual', idNo: '440301199001011234', creditCode: undefined, legalRep: undefined, legalRepPosition: undefined, relationship: '本人' },
+    { name: '深圳市云帆科技有限公司', partyType: 'organization', creditCode: '91440300MA5F1234XK', legalRep: '李四', legalRepPosition: '董事长', idNo: undefined, relationship: '同一事故受害人' }
+  ]);
+  assert.deepEqual(names, ['张三', '深圳市云帆科技有限公司']);
+  assert.equal(retainerPartyType(parties), 'organization');
+  assert.equal(retainerPartyPlaintiff(parties), '张三、深圳市云帆科技有限公司');
+});
+
+test('全部个人时主体类型为 individual，空凭证不伪造默认值', () => {
+  const { parties } = buildRetainerParties([individual('p1', { name: '王五' }), individual('p2', { name: '赵六' })]);
+  assert.equal(parties.length, 2);
+  assert.equal(retainerPartyType(parties), 'individual');
+  assert.equal(parties[0].idNo, undefined);
+  assert.equal(parties[0].legalRep, undefined);
+  assert.deepEqual(Object.keys(parties[0]).filter((key) => parties[0][key as keyof typeof parties[0]] !== undefined).sort(), ['name', 'partyType']);
+});
+
+test('姓名含分隔符时报明确错误，并阻断提交', () => {
+  for (const name of ['张三、李四', '张三,李四', '张三；李四', '张三/李四', '张三|李四']) {
+    const errors = validateRetainerPartyDrafts([individual('p1', { name })]);
+    assert.equal(errors.length, 1, name);
+    assert.match(errors[0], /分隔符/);
+    assert.match(errors[0], /第 1 位/);
+    const result = buildRetainerParties([individual('p1', { name })]);
+    assert.deepEqual(result.parties, []);
+    assert.deepEqual(result.names, []);
+  }
+  // 组织名称同样不允许分隔符
+  assert.match(validateRetainerPartyDrafts([organization('p2', { name: '甲公司、乙公司', creditCode: 'X1', legalRep: '李四' })])[0], /分隔符/);
+});
+
+test('重复姓名报错并指出重复位置', () => {
+  const errors = validateRetainerPartyDrafts([
+    individual('p1', { name: '张三' }), individual('p2', { name: '张三' })
+  ]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /重复/);
+  assert.match(errors[0], /第 1 位/);
+  assert.match(errors[0], /第 2 位/);
+  assert.deepEqual(buildRetainerParties([individual('p1', { name: '张三' }), individual('p2', { name: '张三' })]).parties, []);
+});
+
+test('组织缺统一社会信用代码与法定代表人均逐条提示', () => {
+  const errors = validateRetainerPartyDrafts([organization('p1', { name: '云帆公司' })]);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /统一社会信用代码/);
+  assert.match(errors[1], /法定代表人/);
+  // 只补一项仍缺另一项
+  const half = validateRetainerPartyDrafts([organization('p1', { name: '云帆公司', creditCode: '91440300MA5F1234XK' })]);
+  assert.equal(half.length, 1);
+  assert.match(half[0], /法定代表人/);
+  assert.deepEqual(buildRetainerParties([organization('p1', { name: '云帆公司' })]).errors.length, 2);
+});
+
+test('未选主体类型、缺姓名或只选类型都报错，不静默丢弃', () => {
+  const noType = validateRetainerPartyDrafts([createPartyDraft('p1', { name: '张三' })]);
+  assert.equal(noType.length, 1);
+  assert.match(noType[0], /主体类型/);
+  const onlyType = validateRetainerPartyDrafts([createPartyDraft('p1', { partyType: 'organization' })]);
+  assert.match(onlyType[0], /缺少姓名/);
+});
+
+test('超过人数上限或字段超长、证件含空白时给出提示', () => {
+  const many = Array.from({ length: RETAINER_PARTY_LIMIT + 1 }, (_, index) => individual(`p${index}`, { name: `当事人${index}` }));
+  const limitErrors = validateRetainerPartyDrafts(many);
+  assert.equal(limitErrors.length, 1);
+  assert.match(limitErrors[0], new RegExp(`最多 ${RETAINER_PARTY_LIMIT} 位`));
+
+  assert.match(validateRetainerPartyDrafts([individual('p1', { name: '张'.repeat(61) })])[0], /超过 60 个字符/);
+  assert.match(validateRetainerPartyDrafts([individual('p1', { name: '张三', idNo: '4403 0119 9001 011234' })])[0], /空格或换行/);
+  assert.match(validateRetainerPartyDrafts([individual('p1', { name: '张三', relationship: '父'.repeat(61) })])[0], /与委托人关系超过/);
+});
+
+test('委托方名单与明细不一致时提示，一致或不填明细时不提示', () => {
+  const parties = buildRetainerParties([individual('p1', { name: '张三' }), individual('p2', { name: '李四' })]).parties;
+  assert.equal(partyNamesMismatchError(['张三', '李四'], ['张三', '李四']), '');
+  assert.equal(partyNamesMismatchError([], []), '');
+  const mismatch = partyNamesMismatchError(['张三'], ['张三', '李四']);
+  assert.match(mismatch, /不一致/);
+  assert.match(mismatch, /张三、李四/);
+  assert.match(partyNamesMismatchError(['李四', '张三'], parties.map((party) => party.name)), /顺序|不一致/);
+});
+
+test('按委托方名单预填时只带姓名、主体类型留空，供律师逐人明确选择', () => {
+  const drafts = partyDraftsFromNames([' 张三 ', '李四'], (index) => `id-${index}`);
+  assert.deepEqual(drafts.map((draft) => draft.name), ['张三', '李四']);
+  assert.deepEqual(drafts.map((draft) => draft.partyType), ['', '']);
+  assert.deepEqual(drafts.map((draft) => draft.id), ['id-0', 'id-1']);
+  assert.deepEqual(partyDraftNames(drafts), ['张三', '李四']);
+  // 预填后仍未选类型，必须提示而不是默认个人
+  assert.match(validateRetainerPartyDrafts(drafts)[0], /主体类型/);
+  // 空白行与空姓名不进入同步名单
+  assert.deepEqual(partyDraftNames([createPartyDraft('a'), createPartyDraft('b', { partyType: 'individual' })]), []);
+});
+
+test('民事生成请求：有明细时带 caseNo 与 parties，委托方按逐人姓名合并', () => {
+  const composed = composeRetainerPartyFields({
+    caseType: 'civil',
+    drafts: [
+      individual('p1', { name: '张三', idNo: '440301199001011234', relationship: '本人' }),
+      organization('p2', { name: '云帆公司', creditCode: '91440300MA5F1234XK', legalRep: '李四', legalRepPosition: '董事长' })
+    ],
+    declaredClientNames: ['张三', '云帆公司'],
+    declaredPartyType: '',
+    caseNumber: '（2026）粤0305民初1234号'
+  });
+  assert.deepEqual(composed.errors, []);
+  assert.equal(composed.plaintiff, '张三、云帆公司');
+  assert.equal(composed.partyType, 'organization');
+  assert.equal(composed.caseNo, '（2026）粤0305民初1234号');
+  assert.deepEqual(composed.parties?.map((party) => [party.name, party.partyType]), [['张三', 'individual'], ['云帆公司', 'organization']]);
+  // 刑事补位字段在民事请求里不得出现
+  assert.equal(composed.clientIdNo, undefined);
+  assert.equal(composed.clientRelationship, undefined);
+});
+
+test('民事生成请求：未填明细时回退旧字段（不传 parties），案号照常提交', () => {
+  const composed = composeRetainerPartyFields({
+    caseType: 'civil', drafts: [createPartyDraft('blank')],
+    declaredClientNames: ['张三'], declaredPartyType: 'individual', caseNumber: '（2026）粤0305民初1号'
+  });
+  assert.deepEqual(composed.errors, []);
+  assert.equal(composed.parties, undefined);
+  assert.equal(composed.plaintiff, '', '未填明细时由调用方沿用旧 plaintiff 文本');
+  assert.equal(composed.partyType, 'individual');
+  assert.equal(composed.caseNo, '（2026）粤0305民初1号');
+  // 无案号时不提交空串
+  assert.equal(composeRetainerPartyFields({
+    caseType: 'civil', drafts: [], declaredClientNames: ['张三'], declaredPartyType: 'individual', caseNumber: '  '
+  }).caseNo, undefined);
+});
+
+test('名单不一致或明细非法时返回 errors 阻断生成', () => {
+  const mismatch = composeRetainerPartyFields({
+    caseType: 'civil',
+    drafts: [individual('p1', { name: '张三' }), individual('p2', { name: '李四' })],
+    declaredClientNames: ['张三'], declaredPartyType: '', caseNumber: ''
+  });
+  assert.equal(mismatch.errors.length, 1);
+  assert.match(mismatch.errors[0], /不一致/);
+  assert.match(mismatch.errors[0], /张三、李四/);
+
+  const invalid = composeRetainerPartyFields({
+    caseType: 'civil', drafts: [individual('p1', { name: '张三、李四' })],
+    declaredClientNames: ['张三、李四'], declaredPartyType: '', caseNumber: ''
+  });
+  assert.match(invalid.errors[0], /分隔符/);
+  assert.equal(invalid.parties, undefined);
+  assert.equal(invalid.plaintiff, '');
+});
+
+test('案号占位或明显不是案号时不显式提交，保持服务端旧回退', () => {
+  assert.equal(usableCaseNo('（2026）粤0305民初1234号'), '（2026）粤0305民初1234号');
+  assert.equal(usableCaseNo('  （2026）粤03刑初1号 '), '（2026）粤03刑初1号');
+  for (const value of ['', '   ', '待核实', '无', '______', '一审', '民初'.repeat(50)]) {
+    assert.equal(usableCaseNo(value), '', value);
+  }
+  assert.equal(composeRetainerPartyFields({
+    caseType: 'civil', drafts: [], declaredClientNames: ['张三'], declaredPartyType: 'individual', caseNumber: '待核实'
+  }).caseNo, undefined);
+});
+
+test('刑事与常年顾问不提交 parties；刑事按明细补位且旧字段优先', () => {
+  const drafts = [individual('p1', { name: '张三', idNo: '440301199001011234', relationship: '父子' })];
+  const criminal = composeRetainerPartyFields({
+    caseType: 'criminal', drafts, declaredClientNames: ['张三'], declaredPartyType: '', caseNumber: '（2026）粤03刑初1号'
+  });
+  assert.deepEqual(criminal.errors, []);
+  assert.equal(criminal.parties, undefined);
+  assert.equal(criminal.plaintiff, '');
+  assert.equal(criminal.clientIdNo, '440301199001011234');
+  assert.equal(criminal.clientRelationship, '父子');
+  assert.equal(criminal.caseNo, '（2026）粤03刑初1号');
+  // 旧字段已填时优先使用旧字段，不被明细覆盖
+  const legacy = composeRetainerPartyFields({
+    caseType: 'criminal', drafts, declaredClientNames: ['张三'], declaredPartyType: '', caseNumber: '',
+    legacyClientIdNo: 'LEGACY-1', legacyClientRelationship: '本人'
+  });
+  assert.equal(legacy.clientIdNo, 'LEGACY-1');
+  assert.equal(legacy.clientRelationship, '本人');
+
+  const counsel = composeRetainerPartyFields({
+    caseType: 'legal_counsel', drafts, declaredClientNames: ['甲公司'], declaredPartyType: 'organization',
+    caseNumber: '（2026）粤0305民初1号'
+  });
+  assert.deepEqual(counsel.errors, []);
+  assert.equal(counsel.parties, undefined);
+  assert.equal(counsel.caseNo, undefined, '常年顾问不提交案号');
+  assert.equal(counsel.plaintiff, '');
+});
+
+test('刑事委托用首位自然人明细补位证件号与关系', () => {
+  const parties = buildRetainerParties([
+    organization('p1', { name: '云帆公司', creditCode: '91440300MA5F1234XK', legalRep: '李四' }),
+    individual('p2', { name: '张三', idNo: '440301199001011234', relationship: '父子' })
+  ]).parties;
+  assert.deepEqual(criminalClientFieldsFromParties(parties), { clientIdNo: '440301199001011234', clientRelationship: '父子' });
+  assert.deepEqual(criminalClientFieldsFromParties([]), {});
+  assert.deepEqual(criminalClientFieldsFromParties(buildRetainerParties([individual('p1', { name: '王五' })]).parties), {
+    clientIdNo: undefined, clientRelationship: undefined
+  });
+});

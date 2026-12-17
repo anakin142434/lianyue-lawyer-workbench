@@ -21,6 +21,8 @@ description: Use when generating Chinese civil litigation, criminal defense, or 
 
 - 通用：`case_type`、委托方、代理阶段、律师姓名/电话/职务、真实律师费金额。非交互 CLI 使用位置参数或 `--intake` 采集表。
 - 民事：另需对方真实名称、具体案由及 `party_type=individual|organization`。不得默认“对方当事人”或虚构案由。
+- 案号：只来自输入 `--case-no` 或案件资料的真实案号（如 `（2026）粤0305民初1234号`）；缺失时合同、授权委托书、律师事务所函内明确留空占位 `（案号：______）`，禁止编造或按年份推测。
+- 多当事人（民事）：`parties` 逐人结构化 `{name, partyType, idNo?, creditCode?, legalRep?, legalRepPosition?, relationship?}`；CLI 用 `--party-N-name`、`--party-N-type`、`--party-N-id-no`、`--party-N-credit-code`、`--party-N-legal-rep`、`--party-N-legal-rep-position`、`--party-N-relationship`（N 从 1 连续）。授权委托书中逐人渲染（个人按身份证号、组织按统一社会信用代码与法定代表人），姓名不丢不并；含组织当事人即按组织分支渲染，且每个组织各出一份法定代表人身份证明。
 - 刑事辩护：另需犯罪嫌疑人/被告人真实姓名和具体罪名；不得把委托人自动当作当事人，也不得生成“案件罪”。刑事案件不能风险收费。身份证号、联系电话、关系和监管场所未知时保留待核并提示。
 - 半风险收费：`fee_type=semi-risk`，必须明确前期金额 `upfront_fee` 和风险比例 `risk_rate`。比例仅接受大于 0、不超过 100 的完整十进制数字，最多两位小数，可带百分号；前期金额必须大于 0，不能从旧描述猜回。
 - 固定收费：金额必须大于 0；不与风险前期金额、风险比例混传。
@@ -38,7 +40,7 @@ description: Use when generating Chinese civil litigation, criminal defense, or 
 | 刑事辩护 | `criminal`，固定收费 | 4 |
 | 常年法律顾问 | `legal_counsel`，组织客户、固定收费及明确期限 | 1 |
 
-民事组织分支增加法定代表人身份证明和组织材料清单；法定代表人、职务或管辖法院未知时进入待补事项，不编造。
+民事组织分支增加法定代表人身份证明和组织材料清单；法定代表人、职务、统一社会信用代码、案号或管辖法院未知时进入待补事项并在正文留空占位，不编造。组织当事人不止一位时，法定代表人身份证明按人逐份输出（文件名带当事人名称）。
 
 ## 执行方式
 
@@ -58,7 +60,8 @@ python3 "$SKILL_DIR/generate.py" \
 - 费用：`--upfront-fee`、`--risk-rate`。
 - 律师：`--lawyer` 是律师1姓名兼容别名；正式字段为 `--lawyer-1-name`、`--lawyer-1-phone`、`--lawyer-1-title`、`--lawyer-2-name`、`--lawyer-2-phone`、`--lawyer-2-title`。
 - 刑事补充：`--client-id-no`、`--client-phone`、`--client-relationship`。
-- 常法：`--counsel-start-date`、`--counsel-end-date`、`--counsel-term`。
+- 常法：`--counsel-start-date`、`--counsel-end-date`、`--counsel-term`。期限文字会与起止日期做语义互核（壹年/六个月/半年/90天等），冲突直接报错，无法解析时进入待补项待人工确认。
+- 案号与多当事人：`--case-no`；`--party-1-name`、`--party-1-type`、`--party-1-id-no`、`--party-1-credit-code`、`--party-1-legal-rep`、`--party-1-legal-rep-position`、`--party-1-relationship`（编号从 1 连续，跳号直接报错）。
 - 按种类交付：`--document-kind civil_authorization` 只生成个人民事授权委托书，`--document-kind meeting_letter` 只生成会见信。可重复指定多个 `--document-kind`。需要整套时省略。按种类生成会检查所选分支是否支持该种类，并只报告所选文书的待补项。
 - 调用集成：`--quiet` 抑制横幅但保留 JSON 标记，`--result-file` 同步写入完整结果。交付时根据 `manifest` 核对所选种类，向用户提供实际生成的 `.docx` 文件链接或附件。
 
@@ -75,6 +78,8 @@ python3 "$SKILL_DIR/generate.py" --execution \
 - 模板目录及 DOCX 清单必须与所选分支一致，文件可打开且为有效 DOCX。
 - 替换后不得残留 `{{...}}`；合同必须含真实委托方，刑事合同必须含真实当事人及具体罪名。
 - 文件种类、数量、角色和 `manifest` 必须一致；金额、比例、律师职务和常法期限来自已核验输入。
+- 案号必须是真实值或明确占位；多当事人逐人渲染且姓名不丢不并。
+- 常法期限文字必须与起止日期语义一致；冲突直接报错，无法解析时列入待补项待人工确认，不得静默取其中一个。
 - 既有文件不静默覆盖。仍有 `pending_items` 时明确披露，正式签署前逐项补齐。
 - 技术成功不等于法律审查完成；主体、请求范围、收费约定和签署版本仍需律师核对。
 

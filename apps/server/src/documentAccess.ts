@@ -1,0 +1,133 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import type { CaseDocument } from '@litigation/shared';
+import { getCaseRow, getDocument, saveDocumentPages, upsertDocument, withDocumentTransaction } from './db.js';
+import { caseEvents } from './caseManager.js';
+import {
+  DocumentConflictError,
+  atomicWriteCaseFile,
+  inspectSafeAbsoluteCaseFile,
+  inspectSafeCasePath,
+  readSafeCaseFile,
+  requireExpectedSha
+} from './caseFiles.js';
+import { ensureDocxPreviewFile, parseDocumentFile, type ParsedDocumentResult } from './docParser.js';
+
+/**
+ * 文档访问统一入口（C1）：把“预览 / 登记 / 重解析 / 显式 OCR”的策略集中在一处。
+ *
+ * 红线：预览、登记、重解析只做本地解析（文本层、本地 DOCX、LibreOffice 转换），
+ * 绝不调用外部 OCR（PRO 4000 / MinerU）或第三方视觉模型；OCR 只能经由显式 OCR 场景触发。
+ */
+export type DocumentUse = 'preview' | 'register' | 'reparsePreview' | 'ocr';
+
+export interface DocumentUsePolicy {
+  allowOcr: boolean;
+  allowVision: boolean;
+}
+
+export function policyForDocumentUse(use: DocumentUse): DocumentUsePolicy {
+  if (use === 'ocr') return { allowOcr: true, allowVision: true };
+  return { allowOcr: false, allowVision: false };
+}
+
+export function isLocalOnlyDocumentUse(use: DocumentUse): boolean {
+  return use !== 'ocr';
+}
+
+export async function parseDocumentForUse(
+  use: DocumentUse,
+  params: Parameters<typeof parseDocumentFile>[0]
+): Promise<ParsedDocumentResult> {
+  const policy = policyForDocumentUse(use);
+  return parseDocumentFile({
+    ...params,
+    allowOcr: policy.allowOcr,
+    allowVision: policy.allowVision,
+    // 本地场景沿用 skipVision 的本地快速路径（PDF 只读文字层、图片返回空页），不进入任何外部调用。
+    skipVision: !policy.allowOcr && !policy.allowVision
+  });
+}
+
+const WORD_EXTENSIONS = new Set(['.docx', '.doc', '.wps', '.rtf']);
+
+/**
+ * 统一的 Word 文档源/预览解析：wordEditor（正文读写）与 docxEdit（SuperDoc/文件保存）
+ * 共用同一套安全检查与 LibreOffice 转换缓存逻辑。
+ */
+export async function resolveWordDocument(docId: string): Promise<{
+  doc: CaseDocument;
+  rootPath: string;
+  cacheDir: string;
+  sourcePath: string;
+}> {
+  const doc = getDocument(docId);
+  if (!doc || !WORD_EXTENSIONS.has(doc.ext.toLowerCase())) throw new Error('当前文件不是可编辑的 Word 文档');
+  const row = getCaseRow(doc.caseId);
+  if (!row) throw new Error('案件不存在');
+  const original = inspectSafeCasePath(row.rootPath, doc.relPath, 'file')!;
+  const cacheDir = path.join(row.rootPath, '.litigation_index');
+  inspectSafeCasePath(row.rootPath, '.litigation_index', 'directory', 'createParents');
+  const previewPath = await ensureDocxPreviewFile(original.absPath, doc.ext, cacheDir);
+  if (!previewPath) throw new Error('未能将文档转换为可编辑的 DOCX；请确认已安装 LibreOffice');
+  const preview = inspectSafeAbsoluteCaseFile(row.rootPath, previewPath);
+  return { doc, rootPath: row.rootPath, cacheDir, sourcePath: preview.absPath };
+}
+
+/**
+ * 统一索引刷新入口：保存后把解析结果写回 documents/document_pages 并发出案件更新事件。
+ */
+export function storeParsedDocumentResult(
+  doc: CaseDocument,
+  parsed: ParsedDocumentResult,
+  options: { eventType: 'doc_created' | 'doc_updated'; overrides?: Partial<CaseDocument> }
+): CaseDocument {
+  const updated: CaseDocument = {
+    ...doc,
+    pageCount: parsed.pageCount,
+    parseStatus: parsed.parseStatus || 'ready',
+    parseMethod: parsed.parseMethod,
+    parseError: parsed.parseStatus === 'failed' ? parsed.visualNotes || '材料尚未完成阅读' : undefined,
+    visualNotes: parsed.visualNotes,
+    ...(options.overrides || {}),
+    updatedAt: new Date().toISOString()
+  };
+  withDocumentTransaction(() => {
+    upsertDocument(updated);
+    saveDocumentPages(doc.caseId, doc.id, parsed.pages);
+  });
+  caseEvents.emit('case_update', { caseId: doc.caseId, type: options.eventType, docId: doc.id, fileName: doc.fileName });
+  return updated;
+}
+
+export interface CommitDocumentBufferOptions {
+  rootPath: string;
+  docId: string;
+  /** 案卷根目录下的相对路径（POSIX 分隔）。 */
+  targetRel: string;
+  buffer: Buffer;
+  expectedSha: string;
+  backupFolder: 'word-backups' | 'text-backups';
+  backupExt: string;
+  conflictMessage: string;
+  normalize?: (buffer: Buffer) => Buffer;
+}
+
+/**
+ * 统一保存入口：校验 expectedSha → 写前备份 → 原子写目标 → 返回新 SHA。
+ * 调用方必须已持有 withDocumentWriteLock（同文档串行）。
+ */
+export function commitDocumentBuffer(options: CommitDocumentBufferOptions): {
+  sourceSha: string;
+  backupPath: string;
+} {
+  const expected = requireExpectedSha(options.expectedSha);
+  if (!/^word-backups$|^text-backups$/.test(options.backupFolder)) throw new Error('备份目录不合法');
+  const original = readSafeCaseFile(options.rootPath, options.targetRel);
+  if (original.sourceSha !== expected) throw new DocumentConflictError(options.conflictMessage);
+  const backupRel = `.litigation_index/${options.backupFolder}/${options.docId}-${Date.now()}-${process.pid}-${crypto.randomUUID().slice(0, 6)}${options.backupExt}`;
+  atomicWriteCaseFile(options.rootPath, backupRel, original.buffer);
+  const data = options.normalize ? options.normalize(options.buffer) : options.buffer;
+  const { sourceSha } = atomicWriteCaseFile(options.rootPath, options.targetRel, data, expected);
+  return { sourceSha, backupPath: path.join(options.rootPath, ...backupRel.split('/')) };
+}

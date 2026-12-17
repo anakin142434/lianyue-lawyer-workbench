@@ -1,6 +1,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyReply } from 'fastify';
+import { FilingInputError } from '@litigation/shared';
+import { RETAINER_TEMPLATE_SLOT_MISSING, RetainerInputError, RetainerTemplateSlotError } from '../retainerService.js';
+import { inferRetainerFieldPaths } from '../retainerValidation.js';
+
+/**
+ * 委托手续生成失败的错误映射：
+ * - 模板缺必需槽位 → 400 + code=RETAINER_TEMPLATE_SLOT_MISSING + missing/template；
+ * - 用户输入校验错误 → 保留 {message}，追加 fieldPaths 字段定位；
+ * - 其余系统错误继续抛给框架 → 500。
+ */
+export function replyRetainerError(reply: FastifyReply, error: unknown) {
+  if (error instanceof RetainerTemplateSlotError) {
+    return reply.code(400).send({
+      error: error.message,
+      code: RETAINER_TEMPLATE_SLOT_MISSING,
+      missing: error.missing,
+      template: error.template
+    });
+  }
+  if (error instanceof RetainerInputError) {
+    const fieldPaths = error.fieldPaths ?? inferRetainerFieldPaths(error.message).map((field) => ({
+      field,
+      label: field,
+      message: error.message
+    }));
+    return reply.code(400).send({ message: error.message, fieldPaths });
+  }
+  if (error instanceof FilingInputError) {
+    return reply.code(400).send({ message: error.message });
+  }
+  throw error;
+}
 
 export const MIME_BY_EXT: Record<string, string> = {
   '.pdf': 'application/pdf',

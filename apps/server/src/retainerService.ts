@@ -1,14 +1,16 @@
-import { spawn } from 'node:child_process';
+import { spawnPython } from './pythonRuntime.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CaseDocument, RetainerGenerateRequest, RetainerGenerateResult, RetainerGeneratedFile } from '@litigation/shared';
+import type { CaseDocument, RetainerFieldIssue, RetainerGenerateRequest, RetainerGenerateResult, RetainerGeneratedFile, RetainerPartyFact, RetainerTemplateGenerationRecord } from '@litigation/shared';
 import { INBOX_FOLDER_PATH, RETAINER_DOCUMENT_KINDS, parseMoneyToCents, resolveFilingFee } from '@litigation/shared';
 import { deleteDocumentRow, getCaseRow, upsertDocument } from './db.js';
 import { caseEvents } from './caseManager.js';
 import { listLawyers, resolveLawyersByIds } from './lawyerService.js';
+import { getRetainerTemplateRegistryVersion, selectRetainerTemplates, writeTemplateGenerationRecord } from './templateRegistry.js';
+import { collectRetainerFieldIssues } from './retainerValidation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GENERATE_SCRIPT = path.join(__dirname, '..', 'vendor', 'litigation-retainer-generator', 'generate.py');
@@ -17,9 +19,29 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 
 /** 用户输入校验错误：路由层据此返回 400，与生成器/磁盘等系统错误（500）区分。 */
 export class RetainerInputError extends Error {
-  constructor(message: string) {
+  readonly fieldPaths?: RetainerFieldIssue[];
+  constructor(message: string, options?: { fieldPaths?: RetainerFieldIssue[] }) {
     super(message);
     this.name = 'RetainerInputError';
+    this.fieldPaths = options?.fieldPaths;
+  }
+}
+
+/** 模板缺必需槽位的错误码（v0.139 V-01）：调用方据此给出可修复提示，而不是笼统 500。 */
+export const RETAINER_TEMPLATE_SLOT_MISSING = 'RETAINER_TEMPLATE_SLOT_MISSING';
+
+/**
+ * 模板缺必需槽位：属于「模板/环境数据缺陷」，不是网络或磁盘故障。
+ * 路由层据此返回 400 + code=RETAINER_TEMPLATE_SLOT_MISSING + missing 列表，绝不落 500。
+ */
+export class RetainerTemplateSlotError extends Error {
+  constructor(
+    readonly missing: string[],
+    readonly template: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'RetainerTemplateSlotError';
   }
 }
 
@@ -29,7 +51,7 @@ export interface RetainerGenerationRequest extends RetainerGenerateRequest {
   feeAmount?: string;
 }
 
-interface GenerateJsonResult {
+export interface GenerateJsonResult {
   success: boolean;
   version?: string;
   output_dir?: string;
@@ -38,13 +60,29 @@ interface GenerateJsonResult {
   pending_items?: string[];
   errors?: string[];
   error_kind?: 'input' | 'system';
+  /** v0.139 V-01：模板缺槽位的结构化回传（只有该场景才带）。 */
+  missing_slots?: string[];
+  template?: string;
+  code?: string;
+}
+
+/** 生成器返回结构化「模板缺槽位」时的统一判定：error_kind=system + 明确的缺槽列表。 */
+function isTemplateSlotMissing(result: GenerateJsonResult): boolean {
+  return result.error_kind === 'system' && Array.isArray(result.missing_slots) && result.missing_slots.length > 0;
 }
 
 type ResolvedRetainerFee = ReturnType<typeof resolveFilingFee>;
 
 function sanitizedPythonEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { PYTHONIOENCODING: 'utf-8' };
-  for (const key of ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'USER']) {
+  // v0.149：Windows 的「用户级 site-packages」路径由 APPDATA/USERPROFILE 推导。
+  // 只透传 PATH/HOME 时，装在 %APPDATA%\Python\Python3xx\site-packages 的 python-docx
+  // 会在子进程里"消失"（ModuleNotFoundError: No module named 'docx'），这里补齐这几个变量。
+  for (const key of [
+    'PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'USER',
+    'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH',
+    'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'PYTHONUSERBASE'
+  ]) {
     if (process.env[key]) env[key] = process.env[key];
   }
   return env;
@@ -53,7 +91,7 @@ function sanitizedPythonEnv(): NodeJS.ProcessEnv {
 function runGenerate(args: string[], cwd: string, timeoutMs = 180000): Promise<GenerateJsonResult> {
   return new Promise((resolve, reject) => {
     const resultFile = path.join(cwd, 'result.json');
-    const child = spawn('python3', [GENERATE_SCRIPT, '--quiet', '--result-file', resultFile, ...args], {
+    const child = spawnPython([GENERATE_SCRIPT, '--quiet', '--result-file', resultFile, ...args], {
       cwd,
       env: sanitizedPythonEnv()
     });
@@ -67,7 +105,7 @@ function runGenerate(args: string[], cwd: string, timeoutMs = 180000): Promise<G
     child.stderr.on('data', (d) => { stderr += String(d); });
     child.on('error', (err) => {
       clearTimeout(timer);
-      reject(new Error(`无法启动 python3（${err.message}）；请确认已安装 python3 与 python-docx`));
+      reject(new Error(`无法启动 Python（${err.message}）；请确认已安装 Python 3 与 python-docx，或用 PYTHON_BIN 指定解释器`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -89,6 +127,17 @@ function runGenerate(args: string[], cwd: string, timeoutMs = 180000): Promise<G
   });
 }
 
+/**
+ * 测试专用注入口（与 caseManager/dshBridge 的 __set...ForTests 同一惯例）：
+ * 让用例在不起 Python、不动内置模板的前提下模拟「模板缺槽位」等生成器返回。
+ * 生产路径始终走 runGenerate，路由不传这个注入。
+ */
+export type RetainerGenerateRunner = (args: string[], cwd: string, timeoutMs?: number) => Promise<GenerateJsonResult>;
+let generateRunner: RetainerGenerateRunner = runGenerate;
+export function __setRetainerGenerateRunnerForTests(runner?: RetainerGenerateRunner): void {
+  generateRunner = runner ?? runGenerate;
+}
+
 function optionalText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -99,6 +148,75 @@ function requiredText(value: unknown, label: string): string {
     throw new RetainerInputError(`${label}不能为空或使用占位内容，必须依据真实案件事实填写`);
   }
   return text;
+}
+
+/** 当事人可选事实：占位或空值一律视为未提供，绝不用默认值补齐。 */
+function optionalFact(value: unknown, label: string): string {
+  const text = optionalText(value);
+  if (!text || text.includes('______') || ['待填', '待补充', '待核实', '无'].includes(text)) return '';
+  if (text.length > 60) throw new RetainerInputError(`${label}超长，请核对后重填`);
+  return text;
+}
+
+const RETAINER_PARTY_LIMIT = 10;
+const PARTY_NAME_SEPARATORS = /[、，,；;/／\\|]/;
+
+/**
+ * 逐人校验多当事人事实（R-10）：一条当事人一个对象，姓名不丢不并。
+ * 主体类型必须逐人明确；个人按证件号码渲染，组织按统一社会信用代码与法定代表人渲染。
+ */
+function normalizeRetainerParties(input: unknown, caseType: string): RetainerPartyFact[] {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) throw new RetainerInputError('多当事人必须是结构化数组，不能是拼接后的姓名文本');
+  if (!input.length) return [];
+  if (caseType !== 'civil') throw new RetainerInputError('逐人结构化当事人仅适用于民事委托；刑事与常年顾问请填写单一委托方');
+  if (input.length > RETAINER_PARTY_LIMIT) throw new RetainerInputError(`当事人最多 ${RETAINER_PARTY_LIMIT} 位`);
+  const seen = new Set<string>();
+  return input.map((item, index) => {
+    const position = index + 1;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new RetainerInputError(`第 ${position} 位当事人必须是结构化对象`);
+    }
+    const record = item as Record<string, unknown>;
+    const name = requiredText(record.name, `第 ${position} 位当事人姓名`);
+    if (PARTY_NAME_SEPARATORS.test(name)) {
+      throw new RetainerInputError(`第 ${position} 位当事人姓名不能包含分隔符，请逐人结构化后再生成`);
+    }
+    if (seen.has(name)) throw new RetainerInputError(`当事人姓名重复：${name}，请核对后重试`);
+    seen.add(name);
+    const partyType = record.partyType;
+    if (partyType !== 'individual' && partyType !== 'organization') {
+      throw new RetainerInputError(`当事人 ${name} 的主体类型必须明确为 individual 或 organization`);
+    }
+    return {
+      name,
+      partyType,
+      idNo: optionalFact(record.idNo, `当事人 ${name} 的证件号码`),
+      creditCode: optionalFact(record.creditCode, `当事人 ${name} 的统一社会信用代码`),
+      legalRep: optionalFact(record.legalRep, `当事人 ${name} 的法定代表人`),
+      legalRepPosition: optionalFact(record.legalRepPosition, `当事人 ${name} 的法定代表人职务`),
+      relationship: optionalFact(record.relationship, `当事人 ${name} 与委托人关系`)
+    };
+  });
+}
+
+function assertCaseNoText(text: string): string {
+  if (text.length > 80 || /[\r\n\0]/.test(text)) throw new RetainerInputError('案件案号包含无效内容或超长');
+  if (!/[0-9]/.test(text)) throw new RetainerInputError('案件案号必须包含数字，如（2026）粤0305民初1234号；不得编造');
+  return text;
+}
+
+/**
+ * 案号只来自输入或案件资料（R-10）：显式输入非法直接报错；
+ * 案件资料里的历史值不可用（空/占位/明显不是案号）时按缺失处理，文书内留空占位。
+ */
+function resolveCaseNo(explicit: unknown, profileCaseNumber: unknown): string {
+  const provided = optionalText(explicit);
+  if (provided) return assertCaseNoText(provided);
+  const fallback = optionalText(profileCaseNumber);
+  if (!fallback || fallback.includes('______') || ['待填', '待补充', '待核实', '无'].includes(fallback)) return '';
+  if (fallback.length > 80 || /[\r\n\0]/.test(fallback) || !/[0-9]/.test(fallback)) return '';
+  return fallback;
 }
 
 function assertRiskFeeDescMatches(feeDesc: string, fee: ResolvedRetainerFee): void {
@@ -250,6 +368,11 @@ export async function generateRetainerDocuments(request: RetainerGenerationReque
   const row = getCaseRow(request.caseId);
   if (!row) throw new RetainerInputError('案件不存在');
   if (!fs.existsSync(GENERATE_SCRIPT)) throw new Error('委托手续生成器缺失（vendor/litigation-retainer-generator）');
+  // 统一字段校验入口：先一次性收集缺项/格式问题并附带字段定位；后续原有强校验继续兜底。
+  const preflight = collectRetainerFieldIssues({ ...request, court: request.court ?? row.profile.court });
+  if (!preflight.ok) {
+    throw new RetainerInputError(preflight.issues[0]?.message || '委托手续字段校验未通过', { fieldPaths: preflight.issues });
+  }
   if (!['civil', 'criminal', 'legal_counsel'].includes(request.caseType)) throw new RetainerInputError('案件类型不受支持');
   if (request.documentKinds !== undefined && (
     !Array.isArray(request.documentKinds) || !request.documentKinds.length ||
@@ -274,17 +397,38 @@ export async function generateRetainerDocuments(request: RetainerGenerationReque
   if (!lawyers.length) throw new RetainerInputError('请明确勾选 1 至 2 名律师；系统不会回退到名册第一人');
   for (const lawyer of lawyers) if (!lawyer.name.trim()) throw new RetainerInputError('名册律师姓名不能为空');
 
-  const plaintiff = requiredText(request.plaintiff, '委托方');
+  // R-10：多当事人逐人结构化；提供了逐人清单就以清单为准，姓名不丢不并。
+  const parties = normalizeRetainerParties(request.parties, request.caseType);
+  const plaintiff = parties.length
+    ? parties.map((party) => party.name).join('、')
+    : requiredText(request.plaintiff, '委托方');
+  if (parties.length) {
+    const declaredPlaintiff = optionalText(request.plaintiff);
+    if (declaredPlaintiff && declaredPlaintiff !== plaintiff) {
+      throw new RetainerInputError(`委托方名称与逐人结构化当事人不一致：${declaredPlaintiff} ≠ ${plaintiff}；请逐人填写后由系统合并，不得丢名或并名`);
+    }
+  }
   const stage = request.caseType === 'legal_counsel' ? '' : requiredText(request.stage, '代理阶段');
   let partyType: 'individual' | 'organization' | undefined;
   let defendant = '';
   let crime = '';
   let cause = '';
   if (request.caseType === 'civil') {
-    if (request.partyType !== 'individual' && request.partyType !== 'organization') {
-      throw new RetainerInputError('民事委托方主体类型必须明确选择 individual 或 organization');
+    // 混合主体：只要有一名组织当事人就按组织分支渲染（法定代表人/统一社会信用代码）。
+    const derivedPartyType: 'individual' | 'organization' = parties.some((party) => party.partyType === 'organization')
+      ? 'organization'
+      : 'individual';
+    if (parties.length) {
+      if (request.partyType !== undefined && request.partyType !== derivedPartyType) {
+        throw new RetainerInputError('主体类型与逐人结构化当事人矛盾：含组织当事人时必须按组织分支渲染');
+      }
+      partyType = derivedPartyType;
+    } else {
+      if (request.partyType !== 'individual' && request.partyType !== 'organization') {
+        throw new RetainerInputError('民事委托方主体类型必须明确选择 individual 或 organization');
+      }
+      partyType = request.partyType;
     }
-    partyType = request.partyType;
     defendant = requiredText(request.defendant, '对方当事人');
     if (defendant === '对方当事人' || defendant === '对方') throw new RetainerInputError('对方当事人必须填写真实名称，不能使用占位文字');
     cause = requiredText(request.cause, '民事案由');
@@ -316,6 +460,8 @@ export async function generateRetainerDocuments(request: RetainerGenerationReque
     request.documentKinds.every((kind) => kind === 'law_firm_letter');
   const hasFee = [request.feeDesc, request.feeAmount, request.upfrontFee, request.riskRate].some(optionalText);
   const court = optionalText(request.court ?? row.profile.court).replace(/[：:]+$/, '').trim();
+  // 案号只来自输入或案件资料；缺失时文书内明确留空占位，禁止编造。
+  const caseNo = request.caseType === 'legal_counsel' ? '' : resolveCaseNo(request.caseNo, row.profile.caseNumber);
   const withoutFee = letterOnly && !hasFee;
   if (withoutFee) requiredText(court, '办案机关');
   const fee = withoutFee ? undefined : resolveRetainerFee(request);
@@ -369,39 +515,104 @@ export async function generateRetainerDocuments(request: RetainerGenerationReque
     values = [plaintiff, fee!.feeDesc];
   } else if (request.caseType === 'criminal') {
     args.push(
+      `--case-no=${caseNo}`,
       `--client-id-no=${optionalText(request.clientIdNo)}`,
       `--client-phone=${optionalText(request.clientPhone)}`,
       `--client-relationship=${optionalText(request.clientRelationship)}`
     );
     values = [plaintiff, defendant, crime, fee!.feeDesc, stage, optionalText(request.detention)];
   } else {
-    args.push(`--party-type=${partyType}`, `--fee-type=${request.feeType || 'fixed'}`);
+    args.push(`--case-no=${caseNo}`, `--party-type=${partyType}`, `--fee-type=${request.feeType || 'fixed'}`);
     if (request.feeType === 'semi-risk' && fee) {
       args.push(`--upfront-fee=${fee.upfrontFee}`, `--risk-rate=${fee.riskRate}`);
     }
+    // 逐人当事人事实单独传参：生成器按主体类型逐人渲染并逐份出法定代表人身份证明。
+    parties.forEach((party, index) => {
+      const flag = `--party-${index + 1}`;
+      args.push(
+        `${flag}-name=${party.name}`,
+        `${flag}-type=${party.partyType}`,
+        `${flag}-id-no=${party.idNo ?? ''}`,
+        `${flag}-credit-code=${party.creditCode ?? ''}`,
+        `${flag}-legal-rep=${party.legalRep ?? ''}`,
+        `${flag}-legal-rep-position=${party.legalRepPosition ?? ''}`,
+        `${flag}-relationship=${party.relationship ?? ''}`
+      );
+    });
+    const firstOrgParty = parties.find((party) => party.partyType === 'organization');
     values = [
       plaintiff, defendant, cause, fee?.feeDesc ?? '', stage, court,
-      optionalText(request.legalRep), optionalText(request.legalRepPosition)
+      optionalText(request.legalRep) || firstOrgParty?.legalRep || '',
+      optionalText(request.legalRepPosition) || firstOrgParty?.legalRepPosition || ''
     ];
   }
   if ([...args, ...values].some((arg) => arg.includes('\0'))) throw new RetainerInputError('文书字段包含无效字符');
   args.push('--', ...values);
 
+  const templateSnapshot = selectRetainerTemplates({
+    caseType: request.caseType,
+    partyType,
+    feeType: request.feeType || 'fixed',
+    documentKinds: request.documentKinds
+  });
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'retainer-gen-'));
   try {
-    const result = await runGenerate(args, workDir);
+    const result = await generateRunner(args, workDir);
     if (!result.success) {
       const message = result.errors?.join('；') || '委托手续生成失败';
       if (result.error_kind === 'input') throw new RetainerInputError(message);
+      // v0.139 V-01：模板缺槽位是可修复的模板缺陷，不是系统故障 → 结构化 400，不再落 500。
+      if (isTemplateSlotMissing(result)) {
+        throw new RetainerTemplateSlotError([...(result.missing_slots || [])], result.template || '', message);
+      }
       throw new Error(message);
     }
     const files = registerGeneratedDocs(request.caseId, targetDirAbs, targetRelDir, targetInsideCase, result);
+    const outputFiles = files.map((file) => {
+      let sha256: string | undefined;
+      try {
+        const abs = file.relPath
+          ? path.join(row.rootPath, ...file.relPath.split('/'))
+          : path.join(targetDirAbs, file.fileName);
+        if (fs.existsSync(abs)) sha256 = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+      } catch {
+        sha256 = undefined;
+      }
+      return { ...file, sha256 };
+    });
+    const inputsSnapshot = {
+      caseType: request.caseType,
+      partyType: partyType ?? null,
+      feeType: request.feeType || 'fixed',
+      documentKinds: request.documentKinds ?? null,
+      plaintiff,
+      defendant: defendant || null,
+      cause: cause || null,
+      crime: crime || null,
+      stage: stage || null,
+      court: court || null,
+      caseNo: caseNo || null,
+      feeDesc: fee?.feeDesc ?? optionalText(request.feeDesc),
+      lawyerCount: lawyers.length,
+      partyCount: parties.length,
+      targetDir: targetDirInput || null
+    };
+    const record = writeTemplateGenerationRecord(request.caseId, row.rootPath, {
+      registryVersion: getRetainerTemplateRegistryVersion(),
+      templateSnapshot,
+      inputsSnapshot,
+      outputFiles,
+      batchDirRelPath: targetInsideCase ? targetRelDir : targetDirAbs
+    } satisfies Omit<RetainerTemplateGenerationRecord, 'id' | 'caseId' | 'createdAt'>);
     return {
       success: true,
       batchDirRelPath: targetInsideCase ? targetRelDir : targetDirAbs,
       files,
       pendingItems: result.pending_items || [],
-      errors: []
+      errors: [],
+      templateRegistryVersion: getRetainerTemplateRegistryVersion(),
+      templateSnapshot,
+      recordId: record?.id
     };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });

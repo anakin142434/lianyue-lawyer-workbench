@@ -38,7 +38,8 @@ import {
   watchCaseDirectory
 } from '../caseManager.js';
 import { startIncrementalCaseScanner, stopIncrementalCaseScanner } from '../incrementalCaseScanner.js';
-import { ensureDocxPreviewFile, parseDocumentFile } from '../docParser.js';
+import { ensureDocxPreviewFile } from '../docParser.js';
+import { parseDocumentForUse } from '../documentAccess.js';
 import {
   createCaseSubfolder,
   listCaseFileTree,
@@ -256,14 +257,12 @@ export function registerSystemRoutes(app: FastifyInstance): void {
 
     const absPath = resolveSafeCasePath(caseRow.rootPath, doc.relPath);
     const cacheDir = resolveSafeCasePath(caseRow.rootPath, '.litigation_index');
-    const parsed = await parseDocumentFile({
+    const parsed = await parseDocumentForUse('reparsePreview', {
       absPath,
       fileName: doc.fileName,
       ext: doc.ext,
       mimeType: doc.mimeType,
-      cacheDir,
-      skipVision: true,
-      forceMineru: false
+      cacheDir
     });
 
     const updated: CaseDocument = {
