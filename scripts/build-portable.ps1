@@ -24,6 +24,10 @@
 #   · 启动器由系统自带 .NET Framework 编译器（csc.exe）现场编译，源码在 scripts\launcher\Program.cs。
 #   · 重复运行会先删除旧产物再重建。
 
+# 注意（Windows 沙箱工作区）：LibreOffice 转换冒烟会在输出目录原地运行包内运行时。
+# 若输出目录位于带有 DSH 沙箱低完整性标签/拒绝删除子项 ACE 的工作区（本仓库默认 dist-portable 即如此），
+# 包内 LibreOffice 转换会写失败或挂起。此时请用 -OutDir 指向工作区外（例如 E:\lianyue-build），
+# 或将整包拷贝到普通路径后再运行；不要用挂起结果判断运行时不可用。
 [CmdletBinding()]
 param(
   # 产物版本目录名，默认当天日期 yyyyMMdd
