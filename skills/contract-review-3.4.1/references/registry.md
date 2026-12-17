@@ -1,0 +1,38 @@
+# 规范与门禁登记表 contract-review 3.4.1
+
+本表对应2026-09-06审查F01—F19。门禁项“回归”由scripts/test_lint.py实际执行；测试函数前缀与F编号对应。构建门禁继续采用Rust，业务行为另行回归。
+
+| 强制规范 | 门禁项 | 实现脚本 | 可判定 | 回归测试 |
+|---|---|---|---|---|
+| F01 原件和已有成果不得覆盖，冲突不发布 | 回归 | scripts/safe_io.py | 是 | tests/test_rules.py、tests/test_docx_redliner.py：test_F01系列 |
+| F02 编辑目标与证据分离，完整区间与指纹核对 | 回归 | scripts/revision_plan.py、scripts/docx_redliner.py | 是 | tests/test_docx_redliner.py：test_F02系列 |
+| F03 文档顺序及有效修订回读 | 回归 | scripts/document_model.py、scripts/file_parser.py | 是 | tests/test_docx_redliner.py：test_F03系列 |
+| F04 金额先统一单位，不跨多笔总价猜比例 | 回归 | scripts/risk_engine.py monetary_matches、penalty_metrics | 是 | tests/test_rules.py：test_F04系列 |
+| F05 不将业务比例当司法调减结论或固定修订比例 | 回归 | scripts/risk_engine.py、references/standard_clauses.json | 是 | tests/test_rules.py：test_F05_no_legal_threshold_or_fixed_rewrite |
+| F06 守卫局部匹配，付款和竞业条件分别检查 | 回归 | scripts/risk_engine.py _suppressed | 是 | tests/test_rules.py：test_F06系列 |
+| F07 解除权不使用管辖角色过滤 | 回归 | scripts/risk_engine.py _role_applies | 是 | tests/test_rules.py：test_F07系列 |
+| F08 标准全文选择与来源指纹随产物输出 | 回归 | scripts/clause_repository.py | 是 | tests/test_rules.py：test_F08系列 |
+| F09 报告脱敏，语料只导出类别白名单 | 回归 | scripts/privacy.py、scripts/corpus_refresh.py | 是 | tests/test_rules.py：test_F09系列 |
+| F10 A模式无修订全文且拒写，B模式圈外拒写 | 回归 | scripts/risk_engine.py、scripts/revision_plan.py | 是 | tests/test_rules.py、tests/test_docx_redliner.py：test_F10系列 |
+| F11 缺修订文不得删除目标 | 回归 | scripts/revision_plan.py、scripts/docx_redliner.py | 是 | tests/test_docx_redliner.py：test_F11_missing_revised_never_deletes |
+| F12 清洁版清除源文档已有批注，修订设置正确 | 回归 | scripts/docx_redliner.py _remove_comments | 是 | tests/test_docx_redliner.py：test_F12系列 |
+| F13 常见类型路由及候选证据 | 回归 | scripts/risk_engine.py classify | 是 | tests/test_rules.py：test_F13系列 |
+| F14 比较新增/删除按行计数 | 回归 | scripts/compare.py | 是 | tests/test_rules.py：test_F14_diff_counts |
+| F15 失败非零、JSON落盘、警告跨格式展示 | 回归 | scripts/risk_engine.py、scripts/report_writer.py | 是 | tests/test_rules.py：test_F15系列 |
+| F16 主能力依赖探测及部署清单 | 回归 | scripts/runtime_check.py、scripts/run.ps1 | 是 | tests/test_metadata.py：test_F16_required_runtime；安装后启动器实测 |
+| F17 语料按明确清单递归、排除当前文件、阻止越界 | 回归 | scripts/corpus_refresh.py | 是 | tests/test_rules.py：test_F17系列 |
+| F18 未核实法律仅输出待核状态 | 回归 | scripts/legal_sources.py、scripts/report_writer.py | 是 | tests/test_rules.py：test_F18_law_status_not_asserted |
+| F19 版本和场景一致性及反向测试 | 回归 | scripts/skill_selftest.py | 是 | tests/test_metadata.py：test_F19系列 |
+| WPS审阅设置、批注范围与关系、接受/拒绝后的定位 | 回归 | scripts/wps_compat.py、scripts/docx_redliner.py | 是 | tests/test_wps.py：8项专项测试 |
+| 发布版本、资源、烙印、层级、绑定表、场景存在性 | 检查1 | bin/skill-craft-verify.exe | 是 | Rust verify六项与业务回归分别执行 |
+
+## 人工核验项
+
+| 项目 | 原因 | 核验方法 |
+|---|---|---|
+| 风险是否在当前交易成立 | 语义与交易事实不可由正则充分判断 | 对照原文、合同结构、履行背景，记录人工异议或补充 |
+| 法律效力、条号与适用时间 | 快照存在不证明现行有效及适用 | 官方来源核对并记录核验时间、适用时间与原文 |
+| 标准条款个案适配 | 通用草案不等于当事人具体选择 | 核对角色、业务范围、金额、期限、保留条款及占位字段 |
+| Word/WPS视觉与复杂版式 | 本地XML回读不是完整桌面兼容测试 | 审阅窗格和最终视图人工检查；复杂目标列skipped |
+
+本次维护的人工技术核查结果写入修复验收报告。未来每份合同仍需执行个案核验，不以维护验收代替法律意见。机器测试验证已列确定性边界，不宣称规则能够识别全部法律风险。

@@ -1,0 +1,31 @@
+# 修订计划契约 2.0
+
+`build_revision_plan(source_docx, result)` 输出：schema_version、source_file_sha256、source_text_sha256、review_mode、entries。每项包含 risk_id、status、reasons、edits、revised、revision_source、reviewed。
+
+风险 evidence_locations 只有原文区间和指纹；计划 edit 的 block_id 为正文XML稳定路径，start/end为该段字符区间，text_sha256为目标原文指纹。append与replace分别建模；没有自动关键词定位的回退路径。
+
+## 人工适配流程
+
+先完成当次合同的立场、模式和圈定范围。读取源文件，重新形成同一版本分析结果，再调用 build_revision_plan；亦可从 --emit-docx 的 emitted.redline.plan 获取待核对计划。
+
+人工核对每项原文、适用条款、对方和我方角色、金额、期限与取用来源；填妥 revised，保留原edits，设置 reviewed=true、status=ready，并清除已经解决的reasons。来源标注为 reviewed_plan，保留基础条款库指纹供追溯。此记录是审查人员对计划的核销，不要求再向用户重复询问已明确授权的修改。
+
+运行示例：
+
+```text
+python scripts/risk_engine.py --file 合同.docx --role 乙方 --mode partial --fix-items B1 --emit-docx --revision-plan 已核对计划.json --format markdown --out 新底稿.md
+```
+
+目标、原文或模式不一致时重新分析，不手改指纹绕过门禁。外部计划不能新增圈外项目；省略的项目记录为未纳入本次计划。缺少修订文和未填占位不等于删除指令。现版不支持以空文本自动删除条款。
+
+## 状态与核对
+
+ready表示技术上可尝试写回，不等于法律意见已核实。needs_review表示待填内容、人工语义判断或无法自动定位；写回层仍检查简单正文run、源文件是否变化、目标完整性与修改冲突。报告的拟修订状态与实际applied/appended/skipped分别呈现。
+
+编辑目标涉及多个风险或圈外同句时，先缩小/合并分析单元并重新形成结果，不能直接通过reviewed覆盖。修改文本应覆盖完整句段并保持原交易含义；统计类建议不直接取代“甲方有权”短语。
+
+## 输出保障与边界
+
+逐产物临时写入、重新解析并核对最终文本后，以排他方式发布。两份Word先都生成成功再发布；发布中冲突时只回滚本次创建且指纹未变化的文件。已有文件从不覆盖。文件系统不支持同卷硬链接时写出明确失败，使用支持该能力的输出目录；不降级为覆盖写入。
+
+复杂OOXML结构转人工。读取最终视图包含w:ins/moveTo并排除w:del/moveFrom；读取original视图相反。修订回读测试覆盖正文和表格顺序，不保证文本框、图片或页眉页脚已解析。

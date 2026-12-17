@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""DOCX 修订写回器 3.4.1。
+基于源文件哈希、段落路径与完整句子区间执行已验证的修订计划；
+保留圈外原文，复杂结构或未完成草稿记录为跳过，保存后核对最终可见全文。
+修订版包含批注；清洁版去除所有批注，仍保留修订痕迹。
+"""
+import os
+import re
+from copy import deepcopy
+from datetime import datetime, timezone
+
+from docx import Document
+from docx.oxml.ns import qn
+
+_AUTHOR = "合同审查AI"
+_RT_COMMENTS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
+_CT_COMMENTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
+
+_IDS = {"next": 9000}  # w:id 计数器（每次写回从文档已有最大 ID 继续）
+
+
+def _next_id() -> str:
+    _IDS["next"] += 1
+    return str(_IDS["next"])
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run_text(r_el) -> str:
+    """w:r 元素的可见文本（拼接全部 w:t；w:delText 属于已删内容不拼）。"""
+    return "".join(t.text or "" for t in r_el.findall(qn("w:t")))
+
+
+def _set_run_text(r_el, s: str) -> None:
+    """替换 run 的文本：新 w:t 插在原第一个 w:t 的位置（保留 w:br/w:tab 等元素次序，
+    避免 append 把文本排到换行/制表符之后）。"""
+    ts = r_el.findall(qn("w:t"))
+    if ts:
+        idx = list(r_el).index(ts[0])
+        for t in ts:
+            r_el.remove(t)
+        t = r_el.makeelement(qn("w:t"), {})
+        t.text = s
+        t.set(qn("xml:space"), "preserve")
+        r_el.insert(idx, t)
+    else:
+        t = r_el.makeelement(qn("w:t"), {})
+        t.text = s
+        t.set(qn("xml:space"), "preserve")
+        r_el.append(t)
+
+
+def _para_spans(para):
+    """段落直接子级 w:r 的文本区间：返回 (runs, full_text, [(run, start, end)])。
+    只统计直接子级 runs —— w:ins/w:del 内的 run 不在内，天然避免对已处理区域重复写回。"""
+    runs = para._p.findall(qn("w:r"))
+    full, spans, pos = [], [], 0
+    for r in runs:
+        t = _run_text(r)
+        spans.append((r, pos, pos + len(t)))
+        full.append(t)
+        pos += len(t)
+    return runs, "".join(full), spans
+
+
+
+
+def _align_run_boundary(para, start: int, end: int):
+    """对齐段落 runs 与 [start,end) 的边界（跨界 run 拆分）。
+    返回恰好覆盖 [start,end) 的 runs 列表（文档序）。
+    算法：对每个与目标区间相交的 run，按区间交集 [lo,hi) 拆出两侧保留段，
+    run 本身文本截为交集部分；合并各 run 交集即恰好覆盖 [start,end)。"""
+    _, full, spans = _para_spans(para)
+    if end > len(full) or start >= end:
+        return []
+    result = []
+    for r, s, e in spans:
+        if e <= start or s >= end:
+            continue  # 不相交
+        lo, hi = max(s, start), min(e, end)
+        if lo > s:                      # 头部保留段 [s,lo)：deepcopy 须在改 r 之前
+            head = deepcopy(r)
+            _set_run_text(head, full[s:lo])
+            _set_run_text(r, full[lo:e])
+            r.addprevious(head)
+        if hi < e:                      # 尾部保留段 [hi,e)
+            tail = deepcopy(r)
+            _set_run_text(tail, full[hi:e])
+            _set_run_text(r, full[lo:hi])
+            r.addnext(tail)
+        result.append(r)
+    return result
+
+
+
+
+def _make_ins_run(template_r_el, text: str):
+    """新 w:r：继承模板 run 的 rPr（保持原格式），文本用 w:t。"""
+    new_r = template_r_el.makeelement(qn("w:r"), {})
+    rpr = template_r_el.find(qn("w:rPr"))
+    if rpr is not None:
+        new_r.append(deepcopy(rpr))
+    t = new_r.makeelement(qn("w:t"), {})
+    t.text = text
+    t.set(qn("xml:space"), "preserve")
+    new_r.append(t)
+    return new_r
+
+
+def _wrap_del_and_ins(para, covered_runs, new_text):
+    """把覆盖 runs 包进 w:del（w:t→w:delText），后插 w:ins（new_text）。
+    返回 ins 元素（供批注锚点用）。"""
+    p = para._p
+    date = _iso_now()
+    del_el = p.makeelement(qn("w:del"), {})
+    del_el.set(qn("w:id"), _next_id())
+    del_el.set(qn("w:author"), _AUTHOR)
+    del_el.set(qn("w:date"), date)
+    first = covered_runs[0]
+    first.addprevious(del_el)
+    for r in covered_runs:
+        for t in r.findall(qn("w:t")):
+            t.tag = qn("w:delText")
+        del_el.append(r)  # move：从段落移入 w:del
+    ins_el = p.makeelement(qn("w:ins"), {})
+    ins_el.set(qn("w:id"), _next_id())
+    ins_el.set(qn("w:author"), _AUTHOR)
+    ins_el.set(qn("w:date"), date)
+    del_el.addnext(ins_el)
+    ins_el.append(_make_ins_run(first, new_text))
+    return ins_el
+
+
+def _mark_comment(ins_el, cid: int):
+    """Anchor the whole replacement (deletion + insertion), outside tracked content.
+    Both accepted and rejected views then retain a nonempty comment target.
+    """
+    p = ins_el.getparent()
+    crs = p.makeelement(qn("w:commentRangeStart"), {})
+    crs.set(qn("w:id"), str(cid))
+    previous=ins_el.getprevious()
+    start=previous if previous is not None and previous.tag==qn('w:del') else ins_el
+    start.addprevious(crs)
+    cre = p.makeelement(qn("w:commentRangeEnd"), {})
+    cre.set(qn("w:id"), str(cid))
+    ins_el.addnext(cre)
+    ref_r = p.makeelement(qn("w:r"), {})
+    rpr=ref_r.makeelement(qn('w:rPr'), {})
+    rstyle=rpr.makeelement(qn('w:rStyle'), {qn('w:val'):'CommentReference'})
+    rpr.append(rstyle); ref_r.append(rpr)
+    ref = ref_r.makeelement(qn("w:commentReference"), {})
+    ref.set(qn("w:id"), str(cid))
+    ref_r.append(ref)
+    cre.addnext(ref_r)
+
+
+def _comment_xml(comment_id: int, body: str, date: str) -> str:
+    from xml.sax.saxutils import escape
+    paras = "".join(
+        f'<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>'
+        f'<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="宋体"/>'
+        f'<w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr>'
+        f'<w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>'
+        for line in body.split("\n") if line
+    )
+    return (f'<w:comment w:id="{comment_id}" w:author="{_AUTHOR}" w:date="{date}" '
+            f'w:initials="审">{paras}</w:comment>')
+
+
+def _add_comments(doc, comments):
+    """把 [(id, text)] 写入 comments part：已有 part 则追加，否则新建。
+    注意：python-docx 加载后的 CommentsPart 是 XmlPart 子类，blob property 走
+    element 序列化（赋 _blob 无效），必须操作其 element 追加子元素。"""
+    from lxml import etree
+    date = _iso_now()
+    parts_xml = "".join(_comment_xml(cid, text, date) for cid, text in comments)
+    if not parts_xml:
+        return
+    from wps_compat import add_comment_styles
+    add_comment_styles(doc)
+    wrapper = etree.fromstring(
+        '<w:root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'{parts_xml}</w:root>')
+    existing = [rel.target_part for rel in doc.part.rels.values() if rel.reltype == _RT_COMMENTS]
+    if existing:
+        part = existing[0]
+        elem = getattr(part, "element", None)
+        if elem is not None:
+            for frag in wrapper:
+                elem.append(frag)
+        else:
+            root = etree.fromstring(part.blob)
+            for frag in wrapper:
+                root.append(frag)
+            part._blob = etree.tostring(root, xml_declaration=True,
+                                        encoding="UTF-8", standalone=True)
+        return
+    xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+           f'{parts_xml}</w:comments>')
+    from docx.opc.part import Part
+    from docx.opc.packuri import PackURI
+    part = Part(PackURI("/word/comments.xml"), _CT_COMMENTS,
+                xml.encode("utf-8"), doc.part.package)
+    doc.part.relate_to(part, _RT_COMMENTS)
+
+
+
+
+def _comment_body(risk, action: str) -> str:
+    cl = "、".join(risk.get("clause") or [])
+    head = f"【{risk.get('category', '')}】" + (f"（参考标准条款库 {cl}）" if cl else "")
+    return "\n".join([head,
+                      f"处理：{action}",
+                      f"建议：{risk.get('recommendation', '')}",
+                      f"依据：{risk.get('legal_basis', '')}",
+                      "提示：修订以引擎规则为底稿，请结合交易背景人工复核。"])
+
+
+def _existing_max_comment_id(doc):
+    """文档已有 comments part 时返回现有最大批注 id（数字型），否则 None。
+    用于避免新批注 id 与原文档批注冲突（Word 批注错乱）。"""
+    from lxml import etree
+    for rel in doc.part.rels.values():
+        if rel.reltype == _RT_COMMENTS:
+            try:
+                root = etree.fromstring(rel.target_part.blob)
+                ids = [int(c.get(qn("w:id"))) for c in root.findall(qn("w:comment"))
+                       if (c.get(qn("w:id")) or "").isdigit()]
+                return max(ids) if ids else None
+            except Exception:
+                return None
+    return None
+
+
+def _ensure_track_changes(doc, with_comments=True):
+    from wps_compat import configure_review
+    configure_review(doc,with_comments)
+
+
+def _remove_comments(doc):
+    """Remove anchors and standard/extended comment relationships from all XML parts."""
+    for part in list(doc.part.package.parts):
+        element=getattr(part,'element',None)
+        if element is not None:
+            for node in list(element.iter()):
+                if node.tag.rsplit('}',1)[-1] in ('commentRangeStart','commentRangeEnd','commentReference') and node.getparent() is not None:
+                    node.getparent().remove(node)
+        for key,rel in list(part.rels.items()):
+            if 'comment' in rel.reltype.rsplit('/',1)[-1].lower():
+                part.drop_rel(key)
+
+
+def _editable(block):
+    """Only direct, plain text runs. Complex content is never split or duplicated."""
+    allowed={'p','pPr','r','rPr','t'}
+    p=block['element']
+    for child in p:
+        local=child.tag.rsplit('}',1)[-1]
+        if local=='pPr':
+            continue
+        if local!='r':
+            return False
+        if any(c.tag.rsplit('}',1)[-1] not in ('rPr','t') for c in child):
+            return False
+    return not block['in_table']
+
+
+def redline(source_docx, result, out_path, with_comments=True, plan=None):
+    from pathlib import Path
+    from docx.text.paragraph import Paragraph
+    from document_model import docx_blocks, file_hash, visible_text, text_hash
+    from revision_plan import validate_plan
+    from safe_io import atomic_output, check_output
+    from privacy import sanitize
+    check_output(out_path,[source_docx])
+    plan=validate_plan(source_docx,result,plan)
+    doc=Document(source_docx)
+    blocks=docx_blocks(doc)
+    by_id={b['block_id']:b for b in blocks}
+    source_digest=file_hash(source_docx)
+    # Allocate document-wide IDs from observed values, not a guessed starting number.
+    numeric=[int(n.get(qn('w:id'))) for n in doc.element.iter() if (n.get(qn('w:id')) or '').isdigit()]
+    _IDS['next']=max(numeric+[9000])
+    cid=(_existing_max_comment_id(doc) or 0)+1
+    comments=[]; skipped=[]; ready=[]
+    risks={r['id']:r for r in result.get('risks',[])}
+    for entry in plan['entries']:
+        reason=list(entry.get('reasons',[])) if entry.get('status')!='ready' else []
+        if not entry.get('revised','').strip():
+            reason.append('修订文本缺失 [F11]')
+        for edit in entry.get('edits',[]):
+            if edit['action']=='replace':
+                block=by_id.get(edit['block_id'])
+                if block is None or not _editable(block):
+                    reason.append('表格、已有修订、批注或复杂格式目标需人工处理')
+                elif text_hash(block['text'][edit['start']:edit['end']])!=edit['text_sha256']:
+                    reason.append('目标指纹不匹配')
+        if not entry.get('edits'):
+            reason.append('编辑目标缺失')
+        if reason:
+            skipped.append({'id':entry['risk_id'],'category':risks[entry['risk_id']]['category'],
+                            'reason':'；'.join(dict.fromkeys(reason))})
+        else:
+            ready.append(entry)
+    replacements=[]; additions=[]
+    for entry in ready:
+        for edit in entry['edits']:
+            (additions if edit['action']=='append' else replacements).append((entry,edit))
+    expected={b['block_id']:b['text'] for b in blocks}
+    for entry,edit in sorted(replacements,key=lambda x:(x[1]['block_id'],x[1]['start']),reverse=True):
+        block=by_id[edit['block_id']]
+        para=Paragraph(block['element'],doc._body)
+        covered=_align_run_boundary(para,edit['start'],edit['end'])
+        if not covered:
+            raise ValueError('编辑边界对齐失败，未发布文件')
+        inserted=_wrap_del_and_ins(para,covered,entry['revised'])
+        old=expected[edit['block_id']]
+        expected[edit['block_id']]=old[:edit['start']]+entry['revised']+old[edit['end']:]
+        if with_comments:
+            _mark_comment(inserted,cid)
+            comments.append((cid,_comment_body(risks[entry['risk_id']],'已按完整句段修改')))
+            cid+=1
+    for entry,edit in additions:
+        p=doc.add_paragraph(); run=p.add_run(entry['revised'])
+        ins=p._p.makeelement(qn('w:ins'),{})
+        for key,val in [('id',_next_id()),('author',_AUTHOR),('date',_iso_now())]:
+            ins.set(qn('w:'+key),val)
+        run._r.addprevious(ins); ins.append(run._r)
+        if with_comments:
+            _mark_comment(ins,cid)
+            comments.append((cid,_comment_body(risks[entry['risk_id']],'文末新增')))
+            cid+=1
+    if with_comments:
+        _add_comments(doc,comments)
+    else:
+        _remove_comments(doc)
+    _ensure_track_changes(doc,with_comments)
+    expected_text='\n'.join([expected[b['block_id']] for b in blocks if expected[b['block_id']].strip()]
+                            +[entry['revised'] for entry,_ in additions])
+    with atomic_output(out_path,[source_docx]) as temporary:
+        doc.save(temporary)
+        check=Document(temporary)
+        actual='\n'.join(b['text'] for b in docx_blocks(check) if b['text'].strip())
+        if actual!=expected_text:
+            raise ValueError('写回回读文本不匹配，未发布文件 [F03]')
+        from wps_compat import validate_review_package
+        compatibility=validate_review_package(temporary,[cid for cid,_ in comments],with_comments)
+        if file_hash(source_docx)!=source_digest:
+            raise ValueError('源文件在写回期间被更改，未发布文件')
+    return sanitize({'path':str(Path(out_path).resolve()),'applied':len(replacements),'appended':len(additions),
+                     'skipped':skipped,'source_sha256':source_digest,'output_sha256':file_hash(out_path),
+                     'readback_verified':True,'compatibility':compatibility,'plan':plan})
+
+
+def version_paths(source_docx,out_dir=None):
+    from pathlib import Path
+    source=Path(source_docx).resolve()
+    directory=Path(out_dir).resolve() if out_dir else source.parent
+    return [str(directory/(source.stem+'_审查修订版.docx')),str(directory/(source.stem+'_审查清洁版.docx'))]
+
+
+def emit_versions(source_docx,result,out_dir=None,plan=None):
+    from safe_io import preflight
+    paths=version_paths(source_docx,out_dir)
+    preflight(paths,[source_docx])
+    # Stage both documents before publishing either. Exclusive links never replace prior outputs.
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix='contract-review-') as td:
+        red=redline(source_docx,result,str(Path(td)/'red.docx'),True,plan)
+        clean=redline(source_docx,result,str(Path(td)/'clean.docx'),False,plan)
+        from safe_io import atomic_output
+        import shutil
+        published=[]
+        try:
+            for info,target in zip((red,clean),paths):
+                with atomic_output(target,[source_docx]) as temp:
+                    shutil.copyfile(info['path'],temp)
+                published.append((target,info['output_sha256']))
+                info['path']=str(Path(target).resolve())
+        except Exception:
+            from document_model import file_hash
+            # Only roll back artifacts created by this call and unchanged since publication.
+            for path,digest in published:
+                if Path(path).is_file() and file_hash(path)==digest:
+                    Path(path).unlink()
+            raise
+    return {'redline':red,'clean':clean}
+
+

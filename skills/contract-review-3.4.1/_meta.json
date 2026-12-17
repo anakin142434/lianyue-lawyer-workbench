@@ -1,0 +1,11 @@
+{
+  "name": "contract-review",
+  "version": "3.4.1",
+  "updated": "2026-09-06",
+  "last_change": "WPS修订与批注兼容修复：显式显示、完整替换锚点、批注样式、保存后结构门禁与专项回归。",
+  "creator": "周海沺律师",
+  "creatorId": "zhouhaitian-lawyer",
+  "creatorKind": "human_lawyer",
+  "creatorRecordedAt": "2026-09-25",
+  "creatorNotes": "署名补录于 2026-09-25（不升版本号）：经开发者本人确认补录制作人身份。本技能自有入口署名；内嵌第三方组件沿用其原许可与署名。"
+}

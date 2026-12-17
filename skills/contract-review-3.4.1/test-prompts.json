@@ -1,0 +1,10 @@
+{
+  "skill":"contract-review",
+  "version":"3.4.1",
+  "cases":[
+    {"round":"起草","scenario":"risk-only-screen","mode":"risk-only","expect_revision":false,"prompt":"仅提示合同风险，不生成修改条款。","covered_by":"tests/test_rules.py::test_F10_risk_only_no_revision_anywhere"},
+    {"round":"重写","scenario":"full-fix-plan","mode":"full-fix","expect_revision":true,"prompt":"重新分析合同，形成完整修订计划并核对最终可见文本。","covered_by":"tests/test_docx_redliner.py::test_full_fix_plan_and_readback"},
+    {"round":"修订","scenario":"partial-scope","mode":"partial","expect_revision":true,"prompt":"只修改圈定风险，其他内容保持原文。","covered_by":"tests/test_docx_redliner.py::test_F10_partial_preserves_other_sentence"},
+    {"round":"版本","scenario":"skill-version-mismatch","mode":"risk-only","expect_revision":false,"prompt":"将场景文件版本改为9.9.9，技能一致性检查必须失败。","covered_by":"tests/test_metadata.py::test_F19_version_mismatch_rejected"}
+  ]
+}
