@@ -6,6 +6,16 @@
 
 ---
 
+## v0.133（2026-12-17）— 绿色包移植与内置 Poppler/LibreOffice 运行时
+
+- **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并；本地提交、未打 tag、未推送。
+- **发布线确认**：以 git 线为发布线，移植 `scripts\build-portable.ps1`、`scripts\launcher\Program.cs`、`scripts\portable\启动说明.txt`；旧 main 副本未改。
+- **运行时内置**：绿色包新增 `runtime\poppler`（Poppler 26.09.0-0 portable，含 pdftoppm/DLL/poppler-data 许可）与完整 `runtime\libreoffice`（26.8.3.1，不裁剪）；构建脚本新增 `-PopplerRuntimeDir`/`-LibreOfficeRuntimeDir`、assets 复制、版本与 Office→PDF→PNG 合成转换冒烟；整包实测 3207.7 MB。
+- **启动器与服务端**：启动器按自身目录注入 `LIANYUE_WORKBENCH_ROOT`/`LIBREOFFICE_BIN`/`PDFTOPPM_BIN`/`CONTRACT_REVIEW_PYTHON` 并将包内 Python 前置到子进程 PATH；服务端 `detectLibreOffice` 支持环境变量、包内与 Windows 安装路径；修复 Windows profile URL（`pathToFileURL`）、旧版 Word 兜底转换 profile 隔离、Windows DSH 启动改用 node 执行 `lib/bin.js`；打包补齐 `apps\server\assets` 避免模板注册表警告。
+- **技能随包**：`contract-review` 3.4.1 与 `build-evidence-bundle` 19.0.1 复制进仓库 `skills\`；包内 Python 下合同审查 68 tests OK、证据技能 8 个自带测试通过、`office_capabilities --app-root` 两项能力 bundled available。
+- **验证**：服务端 546/500 pass/44 fail/2 skipped（44 项均为既有 A/共享层 Windows 环境失败，B 侧无新增失败）、Web 108/108、MCP 4/4、Python 生成器 139/5 failures/9 errors（同基线）；绿色包在工作区外 `E:\lianyue-build\0.133\连越工作台` 构建并验证启动、health 200、`hasLibreOffice=true`；复制到另一盘符中文带空格路径启动通过。
+- **文档**：新增 `HANDOVER_v0.133.md`、`REMAINING_WORK_v0.133.md`，更新交接索引、README、AGENTS；详见 [v0.133 交接](docs/handover/HANDOVER_v0.133.md)。
+
 ## v0.132（2026-12-17）— 工作交接：WorkBuddy 技能迁移（模块 4/6）与目标软件内置运行时方案
 
 - **性质**：工作交接（非发布）；PR #1 仍未合并，未改 `main`、未打 tag、未重启服务。
