@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.134`**（工作交接，非发布；PR #1 仍未合并） · 累计迭代：**134 个版本**（`v0.1` → `v0.134`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.135`**（PR #1–#6 已合并；未打 tag） · 累计迭代：**135 个版本**（`v0.1` → `v0.135`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.135` | 2026-12-18 | PR #1–#6 已合并：模块 6 证据目录规则服务端化、抽取纯逻辑与共享类型、画像候选确认区独立组件与前端测试、Windows LOCAL_SKILL_DIRS 分隔符修复；Web 115/115、抽取定向 17/17、localSkillDirs 4/4；未打 tag | [HANDOVER_v0.135.md](docs/handover/HANDOVER_v0.135.md) |
 | `v0.134` | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：修复模块 5 Python 生成器执行计算表的 Windows 默认 Node 路径（`node.exe`），新增跨平台路径测试；无环境变量下 140 tests OK，5F+9E 清零 | [HANDOVER_v0.134.md](docs/handover/HANDOVER_v0.134.md) |
 | `v0.133` | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：确认 git 线为发布线；移植绿色包构建脚本/启动器，内置 Poppler 26.09.0 与完整 LibreOffice 26.8.3.1（不裁剪）；启动器注入运行环境变量与子进程 PATH，服务端支持 Windows/包内 LibreOffice 探测与 profile URL 修复，修复 Windows DSH 启动，补齐 `apps\server\assets`；`contract-review`/`build-evidence-bundle` 随包分发；工作区外绿色包构建、技能联调与本机验收通过；未新增测试失败 | [HANDOVER_v0.133.md](docs/handover/HANDOVER_v0.133.md) |
 | `v0.132` | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：WorkBuddy 技能筛选与模块 4/6 迁移（`contract-review` 3.4.1、`build-evidence-bundle` 19.0.1）；`build-evidence-bundle` 支持 `--app-root`/环境变量动态解析目标软件内置 LibreOffice/Poppler；完整 LibreOffice（不裁剪）与 Poppler 内置目标软件方案已定待实施；无业务代码改动 | [HANDOVER_v0.132.md](docs/handover/HANDOVER_v0.132.md) |
