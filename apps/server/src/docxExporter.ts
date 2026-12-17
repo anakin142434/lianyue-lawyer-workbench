@@ -17,23 +17,27 @@ import {
 import type { CaseDocument, CaseProfile } from '@litigation/shared';
 import { computeSha256, getUniqueFilePath, resolveSafeCasePath } from './caseManager.js';
 import { saveDocumentPages, upsertDocument } from './db.js';
+import {
+  PURPOSE_PLACEHOLDER,
+  formatEvidenceSource,
+  normalizeEvidenceListEntries,
+  type EvidenceListEntry,
+  type EvidenceListEntryInput
+} from './evidenceListRules.js';
 
-export interface EvidenceListEntry {
-  indexLabel: string;
-  name: string;
-  sourceForm: string;
-  pageCount: number;
-  purpose: string;
-}
+// 证据目录条目结构由规则模块统一定义（导出路由 / 对话工具 / 本生成器共用同一套字段）。
+export type { EvidenceListEntry } from './evidenceListRules.js';
 
 export async function generateEvidenceListDocx(params: {
   caseId: string;
   rootPath: string;
   profile: CaseProfile;
-  entries: EvidenceListEntry[];
+  entries: EvidenceListEntryInput[];
   title?: string;
 }): Promise<CaseDocument> {
-  const { caseId, rootPath, profile, entries } = params;
+  const { caseId, rootPath, profile } = params;
+  // DOCX 生成前统一过一遍规则模块：补编号、判来源、核页数、归一证明目的，避免调用方各自拼装。
+  const entries = normalizeEvidenceListEntries(params.entries);
   const docTitle = params.title || '证 据 清 单';
   const ourPartyNames = profile.ourParties.map((p) => p.name).join('、') || '我方当事人';
   const nowDate = new Date();
@@ -46,7 +50,13 @@ export async function generateEvidenceListDocx(params: {
     right: { style: BorderStyle.SINGLE, size: 4, color: '333333' }
   };
 
-  const makeCell = (text: string, bold = false, widthPct?: number, align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.LEFT) =>
+  const makeCell = (
+    text: string,
+    bold = false,
+    widthPct?: number,
+    align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.LEFT,
+    size = 21
+  ) =>
     new TableCell({
       borders: cellBorder,
       width: widthPct ? { size: widthPct, type: WidthType.PERCENTAGE } : undefined,
@@ -54,7 +64,7 @@ export async function generateEvidenceListDocx(params: {
       children: [
         new Paragraph({
           alignment: align,
-          children: [new TextRun({ text, bold, font: 'SimSun', size: 21 })]
+          children: [new TextRun({ text, bold, font: 'SimSun', size })]
         })
       ]
     });
@@ -62,11 +72,12 @@ export async function generateEvidenceListDocx(params: {
   const headerRow = new TableRow({
     tableHeader: true,
     children: [
-      makeCell('序号', true, 10, AlignmentType.CENTER),
-      makeCell('证据名称', true, 28, AlignmentType.CENTER),
-      makeCell('来源及形式', true, 16, AlignmentType.CENTER),
-      makeCell('页数', true, 8, AlignmentType.CENTER),
-      makeCell('证明目的', true, 38, AlignmentType.CENTER)
+      makeCell('序号', true, 6, AlignmentType.CENTER),
+      makeCell('证据名称', true, 20, AlignmentType.CENTER),
+      makeCell('来源及形式', true, 15, AlignmentType.CENTER),
+      makeCell('页数', true, 6, AlignmentType.CENTER),
+      makeCell('证明目的', true, 28, AlignmentType.CENTER),
+      makeCell('原始文件路径', true, 25, AlignmentType.CENTER)
     ]
   });
 
@@ -74,14 +85,18 @@ export async function generateEvidenceListDocx(params: {
     (e) =>
       new TableRow({
         children: [
-          makeCell(e.indexLabel, false, 10, AlignmentType.CENTER),
-          makeCell(e.name, false, 28),
-          makeCell(e.sourceForm, false, 16, AlignmentType.CENTER),
-          makeCell(String(e.pageCount), false, 8, AlignmentType.CENTER),
-          makeCell(e.purpose, false, 38)
+          makeCell(e.indexLabel, false, 6, AlignmentType.CENTER),
+          makeCell(e.name, false, 20),
+          makeCell(formatEvidenceSource(e), false, 15, AlignmentType.CENTER),
+          makeCell(String(e.pageCount), false, 6, AlignmentType.CENTER),
+          makeCell(e.purpose, false, 28),
+          makeCell(e.relPath || '（未登记原件路径）', false, 25, AlignmentType.LEFT, 18)
         ]
       })
   );
+
+  // 仍有条目使用「待律师填写」占位时，在表尾提示承办律师补全，避免占位文案直接流向法院。
+  const hasPurposePlaceholder = entries.some((entry) => entry.purpose === PURPOSE_PLACEHOLDER);
 
   const doc = new Document({
     sections: [
@@ -109,6 +124,20 @@ export async function generateEvidenceListDocx(params: {
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [headerRow, ...dataRows]
           }),
+          ...(hasPurposePlaceholder
+            ? [
+                new Paragraph({
+                  spacing: { before: 160 },
+                  children: [
+                    new TextRun({
+                      text: '注：标注【待律师填写】的证明目的，须由承办律师结合诉讼请求与构成要件补全后再对外提交。',
+                      font: 'SimSun',
+                      size: 18
+                    })
+                  ]
+                })
+              ]
+            : []),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
             spacing: { before: 420 },
@@ -169,7 +198,9 @@ export async function generateEvidenceListDocx(params: {
   upsertDocument(record);
   const plainText = [
     `${docTitle}（${profile.caseName}）`,
-    ...entries.map((e) => `${e.indexLabel} | ${e.name} | ${e.sourceForm} | ${e.pageCount}页 | ${e.purpose}`)
+    ...entries.map(
+      (e) => `${e.indexLabel} | ${e.name} | ${formatEvidenceSource(e)} | ${e.pageCount}页 | ${e.purpose} | ${e.relPath || '（未登记原件路径）'}`
+    )
   ].join('\n');
   saveDocumentPages(caseId, docId, [{ pageNumber: 1, text: plainText }]);
 
