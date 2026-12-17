@@ -66,6 +66,18 @@ export function expandHome(p: string): string {
 }
 
 /**
+ * 解析 LOCAL_SKILL_DIRS：POSIX 用冒号分隔；Windows 用分号，同时识别「非盘符冒号」
+ * （如默认的 ~/.claude/skills:~/.agents/skills），但保留 C:\ 这样紧跟斜杠的盘符冒号。
+ */
+export function parseLocalSkillDirList(raw: string, platform: NodeJS.Platform = process.platform): string[] {
+  const value = String(raw || '');
+  const parts = platform === 'win32'
+    ? value.split(/;|:(?![\\/])/)
+    : value.split(':');
+  return parts.map((item) => item.trim()).filter(Boolean);
+}
+
+/**
  * 探测 LibreOffice：用于 .doc/.wps 转 .docx、Word 固定版式转 PDF、旧版 Office 正文提取。
  * 优先级：LIBREOFFICE_BIN（显式配置）> 绿色包内置 runtime/libreoffice > Windows 安装目录 > macOS/Linux 常见路径。
  * Windows 统一优先使用 soffice.com：soffice.exe 是 GUI 启动器，--version 无 stdout，版本探测/技能会失败。
@@ -245,7 +257,7 @@ export const runtimeConfig: RuntimeConfig = {
   unarchivedFolderPath: typeof overrides.unarchivedFolderPath === 'string' ? overrides.unarchivedFolderPath : '',
   localSkillDirs: (
     overrides.localSkillDirs ??
-    (process.env.LOCAL_SKILL_DIRS || '~/.claude/skills:~/.agents/skills').split(':').map((s) => s.trim()).filter(Boolean)
+    parseLocalSkillDirList(process.env.LOCAL_SKILL_DIRS || '~/.claude/skills:~/.agents/skills')
   ).map(expandHome),
   agentEngine: 'dsh',
   kinglexEnabled: process.env.KINGLEX_ENABLED === '1',
