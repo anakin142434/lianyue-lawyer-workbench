@@ -2,6 +2,8 @@
 
 > **强制协作规则**：本项目采用增量交接制度。任何 Agent 或开发者每完成一轮有效迭代，都必须在本目录新增对应版本的 `HANDOVER_vX.Y.md`，并在下表登记，确保后续接手者无需翻看历史聊天记录即可完整理解设计思路、踩坑约束与当前状态。
 >
+> **v0.134 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.134.md](HANDOVER_v0.134.md) · 后续待办：[REMAINING_WORK_v0.134.md](REMAINING_WORK_v0.134.md)
+>
 > **v0.133 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.133.md](HANDOVER_v0.133.md) · 后续待办：[REMAINING_WORK_v0.133.md](REMAINING_WORK_v0.133.md)
 >
 > **v0.132 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.132.md](HANDOVER_v0.132.md) · 后续待办：[REMAINING_WORK_v0.132.md](REMAINING_WORK_v0.132.md)
@@ -27,6 +29,7 @@
 
 | 版本 | 日期 | 摘要 | 文档链接 |
 | :--- | :--- | :--- | :--- |
+| **v0.134** | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：修复模块 5 Python 生成器执行计算表在 Windows 下的默认 Node 路径（补 `node.exe` 后缀并加跨平台单元测试）；无环境变量下生成器 140 tests OK，5F+9E 清零；v0.133 已推送远端。 | [HANDOVER_v0.134.md](HANDOVER_v0.134.md) |
 | **v0.133** | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：git 线发布确认；移植绿色包构建脚本/启动器；内置 Poppler 26.09.0 与完整 LibreOffice 26.8.3.1（不裁剪）、启动器环境变量与 PATH 注入；服务端 LibreOffice 探测/profile 修复、Windows DSH 启动修复、补齐 `apps\server\assets`；`contract-review`/`build-evidence-bundle` 随仓库 `skills\` 分发；工作区外绿色包构建、技能联调与本机验收通过；Windows 既有 44 项 A/共享测试失败未新增。 | [HANDOVER_v0.133.md](HANDOVER_v0.133.md) |
 | **v0.132** | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：WorkBuddy 技能筛选与模块 4/6 迁移（`contract-review` 3.4.1、`build-evidence-bundle` 19.0.1）；`build-evidence-bundle` 支持 `--app-root`/环境变量动态解析目标软件内置 LibreOffice/Poppler；完整 LibreOffice（不裁剪）与 Poppler 内置目标软件的方案已定待实施；另有分项交接与后续待办。 | [HANDOVER_v0.132.md](HANDOVER_v0.132.md) |
 | **v0.131** | 2026-12-16 | 统一协作基线（B 侧迁移）：以本地 v0.172 已验证快照迁移 C1 文档入口收敛与模块 5 模板治理，保留远端 v0.130 的 8+1 架构、`nutstoreGuard` 与协作文档；OCR 继续使用 PRO 4000，测试门禁在 Windows 运行并保持 macOS 兼容；Web 108/108、MCP 4/4，服务端/Python 剩余失败与 v0.130 基线一致（Windows 既有环境问题）。 | [HANDOVER_v0.131.md](HANDOVER_v0.131.md) |

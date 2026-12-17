@@ -6,6 +6,14 @@
 
 ---
 
+## v0.134（2026-12-17）— 模块 5 执行计算表 Windows 默认 Node 路径修复
+
+- **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并。
+- **根因**：`apps\server\vendor\litigation-retainer-generator\execution_calculation.py` 默认 Node 路径写死为 POSIX `.../node/bin/node`，Windows 实际为 `node.exe`；回退 `shutil.which('node')` 在测试 PATH 中找不到，导致 `test_execution_application` 5 failures + 9 errors。本机 Node 与 `@oai/artifact-tool` 均存在。
+- **修复**：新增 `bundled_node_binary(home=None, windows=None)` 按平台选择 `node.exe`/`node`，`generate_calculation()` 改用它；显式 `EXECUTION_NODE_BINARY` 优先级不变；未改断言、未删测试。新增跨平台路径单元测试。
+- **验证**：不设 `EXECUTION_NODE_BINARY`/`ARTIFACT_TOOL_NODE_MODULES` 时 Python 生成器 **140 tests OK**（原 139 + 新增 1）。v0.133 的 9 个本地提交已推送至 `origin/fix/win-test-compat`（远端 `1366a6a`）。
+- **文档**：新增 `HANDOVER_v0.134.md`、`REMAINING_WORK_v0.134.md`，同步索引/README/AGENTS；详见 [v0.134 交接](docs/handover/HANDOVER_v0.134.md)。
+
 ## v0.133（2026-12-17）— 绿色包移植与内置 Poppler/LibreOffice 运行时
 
 - **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并；本地提交、未打 tag、未推送。
