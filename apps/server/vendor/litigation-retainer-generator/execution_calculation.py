@@ -10,6 +10,11 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parent
 
+def bundled_node_binary(home=None,windows=None):
+ if windows is None:windows=os.name=='nt'
+ base=Path(home if home is not None else Path.home())/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin'
+ return base/('node.exe' if windows else 'node')
+
 def _number(value):
  if value is None or value=='':return None
  try:n=Decimal(str(value))
@@ -66,7 +71,7 @@ def calculation_payload(e,s):
 
 def generate_calculation(e,s,path):
  payload=calculation_payload(e,s)
- runtime=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node'
+ runtime=bundled_node_binary()
  node=os.environ.get('EXECUTION_NODE_BINARY') or (str(runtime) if runtime.is_file() else shutil.which('node'))
  if not node:raise ValueError('同步计算表需要Node.js及@oai/artifact-tool；请配置EXECUTION_NODE_BINARY和ARTIFACT_TOOL_NODE_MODULES')
  with tempfile.TemporaryDirectory(prefix='execution-calculation-') as td:
