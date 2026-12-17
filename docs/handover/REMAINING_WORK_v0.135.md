@@ -26,7 +26,7 @@
 
 ## 交付物与清理
 
-- [ ] 用最新 main 重新构建绿色包（工作区外）：`scripts\build-portable.ps1 -Version 0.135 -OutDir E:\lianyue-build`；当前验收包仍是 v0.133 的 3207.7 MB 产物。
+- [x] 用最新 main 重新构建绿色包（工作区外）：`scripts\build-portable.ps1 -Version 0.135 -OutDir E:\lianyue-build` → `E:\lianyue-build\0.135\连越工作台`（exit 0，3208.9 MB，冒烟通过）。
 - [ ] 工作区内 `dist-portable\0.133` 半成品待用户确认后清理。
 - [ ] 可选：清理 `%LOCALAPPDATA%\lianyue-portable-cache` 外临时测试目录（需确认）。
 

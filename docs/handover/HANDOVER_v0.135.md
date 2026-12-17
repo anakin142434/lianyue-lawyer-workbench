@@ -52,13 +52,14 @@
 | 抽取纯逻辑定向 | 17/17 pass |
 | LOCAL_SKILL_DIRS 定向 | 4/4 pass |
 | Python 生成器（v0.134 修复后） | 140 tests OK（见 v0.134 交接） |
+| 绿色包 v0.135 重建（工作区外） | exit 0，`E:\lianyue-build\0.135\连越工作台`，3208.9 MB；server smoke 与 Office→PDF→PNG 冒烟通过 |
 
 ## 五、遗留 / 下一步
 
 1. **B1 迁移基座与委托**：`case_profile_candidates` 表、候选路由、画像候选 UI 接线、`caseProfileExtractor.ts` 接入新抽取管线与候选落库；这些是下一批模块 6 工程，需 A 的 B1 与共享接口确认。
 2. **A 侧**：A/共享层 Windows 既有测试失败（本轮全量 45 项，1 项为 localCaseScanner 抖动）与 B1 迁移基座。
 3. **待产品/律师决定**：D-D3（合同审查修订版形式）、D-D4（临时项目转正）、D-D6（模块 7 样板）、P0-5（模块 5 模板缺口）。
-4. **绿色包**：本轮新增的抽取纯逻辑/证据规则/候选 UI 与 LOCAL_SKILL_DIRS 修复尚未重新打入绿色包；如需更新交付物请在**工作区外**重新执行 `scripts\build-portable.ps1 -Version 0.135 -OutDir E:\lianyue-build`（注意 DSH 工作区 ACL 问题见 v0.133 交接），并决定是否内置 `@oai/artifact-tool`（约 116 MB）。
+4. **绿色包**：已用最新 main 在**工作区外**重新构建 `E:\lianyue-build\0.135\连越工作台`（`-Version 0.135 -OutDir E:\lianyue-build`，exit 0，3208.9 MB，server `/api/health` 200 与 LibreOffice/Poppler 转换冒烟通过）；仍待决定是否内置 `@oai/artifact-tool`（约 116 MB）。注意 DSH 工作区 ACL 问题见 v0.133 交接。
 5. **清理**：工作区内失败的 `dist-portable\0.133` 半成品仍在（git 忽略）；删除前需用户确认。
 6. **版本/发布**：未打 tag；是否将 v0.131–v0.135 正式打 tag/Release 由发布负责人确认。
 
