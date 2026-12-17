@@ -4,6 +4,7 @@ import { getCaseRow, listDocuments } from '../db.js';
 import { caseEvents } from '../caseManager.js';
 import { getCaseOcrStatus, runCaseIncrementalOcr } from '../caseOcrService.js';
 import { generateEvidenceListDocx, type EvidenceListEntry } from '../docxExporter.js';
+import { OUR_EVIDENCE_FOLDER, buildEvidenceListEntries, normalizeEvidenceListEntries } from '../evidenceListRules.js';
 import { extractCaseProfileFromMaterials } from '../caseProfileExtractor.js';
 import {
   handleCriminalReviewCancel,
@@ -81,21 +82,21 @@ export function registerCaseAnalysisRoutes(app: FastifyInstance): void {
   app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/export/evidence-list', async (req, reply) => {
     const caseRow = getCaseRow(req.params.caseId);
     if (!caseRow) return reply.code(404).send({ error: '案件不存在' });
-    const body = (req.body || {}) as { title?: string; entries?: EvidenceListEntry[]; documentIds?: string[] };
+    const body = (req.body || {}) as {
+      title?: string;
+      entries?: Array<Partial<EvidenceListEntry>>;
+      documentIds?: string[];
+    };
     const caseDocs = listDocuments(req.params.caseId);
-    const selected = body.documentIds ? [...new Set(body.documentIds)].map(id=>caseDocs.find(d=>d.id===id)) : null;
-    if (selected?.some(d=>!d)) return reply.code(400).send({error:'所选材料与当前案件不匹配'});
+    const selected = body.documentIds ? [...new Set(body.documentIds)].map((id) => caseDocs.find((d) => d.id === id)) : null;
+    if (selected?.some((d) => !d)) return reply.code(400).send({ error: '所选材料与当前案件不匹配' });
+    // 编号/来源/页数/证明目的/原始路径统一由 evidenceListRules 产出（与 evidence-list 技能同一套规则）；
+    // 手工条目（前端或对话工具传入）也先归一，服务端不再保留第二套机械拼接逻辑。
+    const sourceDocs = selected
+      ? selected.filter((d): d is CaseDocument => !!d)
+      : caseDocs.filter((d) => d.folderPath.startsWith(OUR_EVIDENCE_FOLDER));
     const entries =
-      body.entries && body.entries.length > 0
-        ? body.entries
-        : (selected ? selected.filter((d): d is CaseDocument => !!d) : caseDocs.filter((d) => d.folderPath.startsWith('02_我方提交材料/02_我方证据材料')))
-            .map((d, i) => ({
-              indexLabel: `证据${i + 1}`,
-              name: d.fileName,
-              sourceForm: d.ext === '.pdf' ? '复印件（核对原件）' : '电子文档打印件',
-              pageCount: d.pageCount || 1,
-              purpose: d.summary || '待填写证明目的'
-            }));
+      body.entries && body.entries.length > 0 ? normalizeEvidenceListEntries(body.entries) : buildEvidenceListEntries(sourceDocs);
     if (entries.length === 0) {
       return reply.code(400).send({ error: '本案尚无我方证据材料，请先加入并核对证据后再生成清单' });
     }
@@ -108,7 +109,7 @@ export function registerCaseAnalysisRoutes(app: FastifyInstance): void {
       entries
     });
     caseEvents.emit('case_update', { caseId: req.params.caseId, type: 'doc_created', docId: created.id });
-    return { document: created };
+    return { document: created, entries };
   });
 
 
