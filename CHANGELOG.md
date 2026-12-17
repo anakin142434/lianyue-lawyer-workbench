@@ -6,6 +6,15 @@
 
 ---
 
+## v0.135（2026-12-18）— 模块 6 证据规则/抽取纯逻辑/候选确认 UI 与 Windows LOCAL_SKILL_DIRS 修复
+
+- **GitHub**：PR #1（v0.131）、PR #2（v0.132–v0.134）、PR #3（证据目录规则）、PR #4（抽取纯逻辑）、PR #5（画像候选 UI）、PR #6（LOCAL_SKILL_DIRS）均已合并到 `main`；未打 tag。
+- **证据目录规则（PR #3）**：新增 `evidenceListRules.ts`，导出路由/`docxExporter` 统一规则归一；DOCX 新增原始文件路径列与占位提示；新增 5 项测试。全量服务端 551/504 pass/45 fail/2 skipped（45 项为既有 A/共享层 Windows 失败，新增 5 项全过）。
+- **抽取纯逻辑（PR #4）**：新增 shared `docKind.ts`/`extraction.ts` 与 server `extraction/{keyPages,fieldWindows,quoteVerify,conflicts}.ts`；纯函数+17 项测试全过；`pnpm build` exit 0；未接候选表/管线。
+- **画像候选确认 UI（PR #5）**：新增独立组件、纯逻辑与 7 项 SSR/逻辑测试；Web 115/115 pass；服务端候选接口/工作区接线待 B1。
+- **LOCAL_SKILL_DIRS（PR #6）**：Windows 按分号解析并保留盘符冒号，兼容旧默认；新增 4 项测试通过。
+- **文档**：新增 `HANDOVER_v0.135.md`、`REMAINING_WORK_v0.135.md`，同步索引/README/AGENTS。详见 [v0.135 交接](docs/handover/HANDOVER_v0.135.md)。
+
 ## v0.134（2026-12-17）— 模块 5 执行计算表 Windows 默认 Node 路径修复
 
 - **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并。
