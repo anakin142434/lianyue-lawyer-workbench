@@ -5,6 +5,8 @@
 > **新会话接手请同时读取**：[REMAINING_WORK_v0.131.md](REMAINING_WORK_v0.131.md)（当前分支/PR 状态、待拍板事项、B 侧后续模块、环境与测试复跑命令）。
 >
 > **版本与路线决策（用户 2026-12-16 确认）**：版本号采用远端下一号 **v0.131**（替代迁移初版 v0.174）；OCR 继续使用远端 **PRO 4000**，不迁移连越 OCR；测试门禁在 **Windows** 运行，代码与测试保持 **macOS 兼容**。
+>
+> **后续工作交接（2026-12-17 更新）**：Windows 测试门禁兼容修复与 A/B 分工口径见 [HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)；B 侧可先行工作清单见 [B_INDEPENDENT_WORKLIST_v0.131.md](B_INDEPENDENT_WORKLIST_v0.131.md)。
 
 ## 一、改动背景与思路
 

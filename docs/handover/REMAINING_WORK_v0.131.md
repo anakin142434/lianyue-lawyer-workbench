@@ -6,6 +6,8 @@
 - **关联文档**：[HANDOVER_v0.131.md](HANDOVER_v0.131.md)、[docs/architecture/modules.md](../architecture/modules.md)、[docs/TEAM_COLLAB_GUIDE.md](../TEAM_COLLAB_GUIDE.md)、[docs/AI_WORK_DISCIPLINE.md](../AI_WORK_DISCIPLINE.md)、[AGENTS.md](../../AGENTS.md)
 - **用途**：给下一次新会话直接接手；本轮已完成的迁移进度、遗留冲突、下一步顺序和本机环境坑都在此登记。
 
+> **2026-12-17 更新**：Windows 测试门禁兼容修复与 A/B 分工口径见 [HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)；B 侧可先行工作清单见 [B_INDEPENDENT_WORKLIST_v0.131.md](B_INDEPENDENT_WORKLIST_v0.131.md)。
+
 ## 〇、新会话直接入口
 
 1. 进入克隆副本：`E:\ds workstation\station 1\lianyue-lawyer-workbench-git`

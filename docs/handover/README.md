@@ -3,6 +3,10 @@
 > **强制协作规则**：本项目采用增量交接制度。任何 Agent 或开发者每完成一轮有效迭代，都必须在本目录新增对应版本的 `HANDOVER_vX.Y.md`，并在下表登记，确保后续接手者无需翻看历史聊天记录即可完整理解设计思路、踩坑约束与当前状态。
 >
 > **v0.131 后续待办总表（新会话入口）**：[REMAINING_WORK_v0.131.md](REMAINING_WORK_v0.131.md)
+>
+> **Windows 测试门禁兼容修复交接（2026-12-17，非发布版）**：[HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)
+>
+> **B 侧可先行工作清单**：[B_INDEPENDENT_WORKLIST_v0.131.md](B_INDEPENDENT_WORKLIST_v0.131.md)
 
 ## 版本历史
 
