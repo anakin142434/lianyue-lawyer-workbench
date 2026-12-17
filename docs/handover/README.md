@@ -2,6 +2,8 @@
 
 > **强制协作规则**：本项目采用增量交接制度。任何 Agent 或开发者每完成一轮有效迭代，都必须在本目录新增对应版本的 `HANDOVER_vX.Y.md`，并在下表登记，确保后续接手者无需翻看历史聊天记录即可完整理解设计思路、踩坑约束与当前状态。
 >
+> **v0.132 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.132.md](HANDOVER_v0.132.md) · 后续待办：[REMAINING_WORK_v0.132.md](REMAINING_WORK_v0.132.md)
+>
 > **v0.131 后续待办总表（新会话入口）**：[REMAINING_WORK_v0.131.md](REMAINING_WORK_v0.131.md)
 >
 > **Windows 测试门禁兼容修复交接（2026-12-17，非发布版）**：[HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)
@@ -17,12 +19,13 @@
 > - [office/PDF 运行能力评估与目标软件内置运行时决定](HANDOVER_RUNTIME_TOOLS_AND_TARGET_APP_2026-12-17.md)
 > - [build-evidence-bundle 目标软件内置路径适配](HANDOVER_EVIDENCE_BUNDLE_PATHS_2026-12-17.md)
 >
-> **技能与内置运行时后续待办（2026-12-17，新会话入口）**：[REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md](REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md)
+> **技能与内置运行时后续待办（2026-12-17，新会话入口）**：[REMAINING_WORK_v0.132.md](REMAINING_WORK_v0.132.md)
 
 ## 版本历史
 
 | 版本 | 日期 | 摘要 | 文档链接 |
 | :--- | :--- | :--- | :--- |
+| **v0.132** | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：WorkBuddy 技能筛选与模块 4/6 迁移（`contract-review` 3.4.1、`build-evidence-bundle` 19.0.1）；`build-evidence-bundle` 支持 `--app-root`/环境变量动态解析目标软件内置 LibreOffice/Poppler；完整 LibreOffice（不裁剪）与 Poppler 内置目标软件的方案已定待实施；另有分项交接与后续待办。 | [HANDOVER_v0.132.md](HANDOVER_v0.132.md) |
 | **v0.131** | 2026-12-16 | 统一协作基线（B 侧迁移）：以本地 v0.172 已验证快照迁移 C1 文档入口收敛与模块 5 模板治理，保留远端 v0.130 的 8+1 架构、`nutstoreGuard` 与协作文档；OCR 继续使用 PRO 4000，测试门禁在 Windows 运行并保持 macOS 兼容；Web 108/108、MCP 4/4，服务端/Python 剩余失败与 v0.130 基线一致（Windows 既有环境问题）。 | [HANDOVER_v0.131.md](HANDOVER_v0.131.md) |
 | **v0.130** | 2026-12-16 | 首页「记录日志」支持逐条撤销待归口记录：页面内二次确认、原文追加回编辑框、已归口日志与团队待办保护、空批次清理及 Agent 高危审批接入；506+87+4+120+1 全测与隔离浏览器验收通过并重启 3090。 | [HANDOVER_v0.130.md](HANDOVER_v0.130.md) |
 | **v0.129** | 2026-12-14 | 落地 8+1 模块化架构契约（`docs/architecture/modules.md`）、实现坚果云防冲突守卫 `nutstoreGuard.ts`，物理拆分后端 `index.ts`（9 模块路由）与前端 `api.ts` 并预建 4 个新模块骨架；单人主库经 `VACUUM INTO` 安全迁出共享坚果云至 `~/LitigationHarnessLocal`，504+84+4+120+1 全测通过并重启 3090 验证。 | [HANDOVER_v0.129.md](HANDOVER_v0.129.md) |

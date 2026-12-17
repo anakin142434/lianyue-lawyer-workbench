@@ -6,6 +6,14 @@
 
 ---
 
+## v0.132（2026-12-17）— 工作交接：WorkBuddy 技能迁移（模块 4/6）与目标软件内置运行时方案
+
+- **性质**：工作交接（非发布）；PR #1 仍未合并，未改 `main`、未打 tag、未重启服务。
+- **WorkBuddy 技能迁移**：按 B 模块对口筛选，仅迁移 `contract-review` 3.4.1（模块 4 合同审查）与 `build-evidence-bundle` 19.0.1（模块 6 案卷梳理/证据卷）到 DSH 用户技能库；`contract-review` 68 tests OK 且 craft verify 6 项通过；`build-evidence-bundle` 8 个自带测试 PASS。
+- **目标软件内置运行能力**：调查 `office_to_pdf`/`pdf_to_png` 不可用原因；确认本机已有完整 LibreOffice 26.8.3.1（须用 `soffice.com`），Poppler 未安装；用户决定完整 LibreOffice（不裁剪）与 Poppler 均内置到目标软件 `runtime\`，不装 Windows 系统；发布线待用户确认。
+- **技能路径适配**：`build-evidence-bundle` 新增 `--app-root`/环境变量 `LIANYUE_WORKBENCH_ROOT`/`LIBREOFFICE_BIN`/`PDFTOPPM_BIN` 解析，支持目标软件内置路径（`runtime/libreoffice/program/soffice.com`、`runtime/poppler/bin/pdftoppm.exe`），不写死盘符；真实 app-root junction 验证 `office_to_pdf` bundled available。
+- **文档**：新增 `HANDOVER_v0.132.md`、`REMAINING_WORK_v0.132.md` 及 5 份分项交接；详见 [v0.132 交接](docs/handover/HANDOVER_v0.132.md)。
+
 ## v0.131（2026-12-16）— 协作基线统一：B 侧 C1 文档入口收敛与模块 5 模板治理迁移
 
 - **迁移来源与边界**：以本地已验证快照 `versions/v0.172-20261215224419.zip` 为来源，只迁移成员 B 的 C1（文档入口收敛）与模块 5（程序性材料生成模板治理/逐人当事人/生成字段校验与生成留痕）；完整保留远端 v0.130 的 8+1 架构、`nutstoreGuard`、协作文档与 A 侧模块 1/2/3/8。

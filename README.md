@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.131`**（统一协作基线：远端 v0.130 + 本地 v0.172 的 B 侧已完成内容） · 累计迭代：**131 个版本**（`v0.1` → `v0.131`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.132`**（工作交接，非发布；PR #1 仍未合并） · 累计迭代：**132 个版本**（`v0.1` → `v0.132`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.132` | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：WorkBuddy 技能筛选与模块 4/6 迁移（`contract-review` 3.4.1、`build-evidence-bundle` 19.0.1）；`build-evidence-bundle` 支持 `--app-root`/环境变量动态解析目标软件内置 LibreOffice/Poppler；完整 LibreOffice（不裁剪）与 Poppler 内置目标软件方案已定待实施；无业务代码改动 | [HANDOVER_v0.132.md](docs/handover/HANDOVER_v0.132.md) |
 | `v0.131` | 2026-12-16 | 统一协作基线（B 侧迁移）：将本地 v0.172 已验证的 C1 文档入口收敛与模块 5 模板治理迁移到远端 8+1 架构，保留远端 v0.130、`nutstoreGuard` 与协作文档；OCR 继续使用 PRO 4000，测试门禁在 Windows 运行并保持 macOS 兼容；服务端/Web/MCP/Python 测试结果见交接（Web 108/108、MCP 4/4、服务端与 Python 的 Windows 既有环境失败已与基线逐项对比） | [HANDOVER_v0.131.md](docs/handover/HANDOVER_v0.131.md) |
 | `v0.130` | 2026-12-16 | 记录日志支持逐条撤销待归口记录：页面内二次确认、原文恢复编辑框、已归口数据保护及 Agent 高危审批；506+87+4+120+1 全测与隔离浏览器验收通过并重启 3090 | [HANDOVER_v0.130.md](docs/handover/HANDOVER_v0.130.md) |
 | `v0.129` | 2026-12-14 | 8+1 模块化架构地基改造：落盘 `docs/architecture/modules.md`、实现 `nutstoreGuard.ts` 坚果云防冲突守卫、拆分后端 9 模块路由与前端模块化 API 并预建 4 新模块骨架；本机 SQLite 主库安全迁出共享坚果云至 `~/LitigationHarnessLocal`，504+84+4+120+1 全测通过并重启 3090 | [HANDOVER_v0.129.md](docs/handover/HANDOVER_v0.129.md) |

@@ -37,4 +37,4 @@
 - **发布线**待用户确认（git 线 vs main 线），这是实施的前置；不要在未确认前同时改两条线。
 - Poppler 下载与目标软件 runtime 组装、许可证随附方式；LibreOffice 完整版版本固定/来源与许可/体积。
 - `build-evidence-bundle` 与目标软件内置工具的真实联调（当前仅用临时 app-root junction 验证 office_to_pdf bundled available；pdf_to_png 仍 unavailable）。
-- 详见 `REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md` 的 P0–P5。
+- 详见 `REMAINING_WORK_v0.132.md` 的 P0–P5。

@@ -34,4 +34,4 @@
 
 - 目标软件启动器或调用方需要按自身安装位置：传 `--app-root <软件根>`，或设 `LIANYUE_WORKBENCH_ROOT`，或直接设 `LIBREOFFICE_BIN`/`PDFTOPPM_BIN`（由启动器按实际路径计算，部署不同盘符无需改技能）。
 - 若从 WorkBuddy 重新拷贝此技能会覆盖上述改动，需保留/合并这几处。
-- 待目标软件 runtime 就绪后复跑 `office_capabilities.py --json --app-root <root>` 与真实转换，详见 `REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md`。
+- 待目标软件 runtime 就绪后复跑 `office_capabilities.py --json --app-root <root>` 与真实转换，详见 `REMAINING_WORK_v0.132.md`。
