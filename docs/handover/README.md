@@ -10,9 +10,14 @@
 >
 > **B 侧先行准备交付（NOW-1～NOW-7，2026-12-17）**：[b-side-v0.131/NOW-7_INTERFACE_LEDGER.md](b-side-v0.131/NOW-7_INTERFACE_LEDGER.md)
 >
-> **WorkBuddy 技能迁移与目标软件内置运行时交接（2026-12-17，非发布版）**：[HANDOVER_SKILLS_RUNTIME_2026-12-17.md](HANDOVER_SKILLS_RUNTIME_2026-12-17.md)
+> **2026-12-17 分项工作交接（非发布版，按处理部分拆分）**：
+> - [B 侧 NOW-1～NOW-7 先行准备](HANDOVER_B_SIDE_NOW_PREP_2026-12-17.md)
+> - [WorkBuddy 技能评估与 B 模块对应筛选](HANDOVER_WORKBUDDY_SKILL_EVAL_2026-12-17.md)
+> - [模块 4/6 技能迁移与自检](HANDOVER_SKILL_MIGRATION_MOD4_MOD6_2026-12-17.md)
+> - [office/PDF 运行能力评估与目标软件内置运行时决定](HANDOVER_RUNTIME_TOOLS_AND_TARGET_APP_2026-12-17.md)
+> - [build-evidence-bundle 目标软件内置路径适配](HANDOVER_EVIDENCE_BUNDLE_PATHS_2026-12-17.md)
 >
-> **技能与内置运行时后续待办（2026-12-17）**：[REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md](REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md)
+> **技能与内置运行时后续待办（2026-12-17，新会话入口）**：[REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md](REMAINING_SKILLS_RUNTIME_WORK_2026-12-17.md)
 
 ## 版本历史
 

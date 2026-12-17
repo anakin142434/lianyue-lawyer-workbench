@@ -1,7 +1,7 @@
 # 后续待办 — 技能迁移与目标软件内置运行时（2026-12-17，新会话入口）
 
-- **性质**：工作待办（非发布）。与 [`HANDOVER_SKILLS_RUNTIME_2026-12-17.md`](HANDOVER_SKILLS_RUNTIME_2026-12-17.md) 配套。
-- **前置阅读**：上述交接 + `docs/handover/README.md` + `HANDOVER_WIN_TEST_COMPAT_2026-12-17.md` + `B_INDEPENDENT_WORKLIST_v0.131.md`。
+- **性质**：工作待办（非发布）。配套分项交接见本目录 [`README.md`](README.md) 顶部 2026-12-17 分项列表。
+- **前置阅读**：重点看 [`HANDOVER_SKILL_MIGRATION_MOD4_MOD6_2026-12-17.md`](HANDOVER_SKILL_MIGRATION_MOD4_MOD6_2026-12-17.md)、[`HANDOVER_RUNTIME_TOOLS_AND_TARGET_APP_2026-12-17.md`](HANDOVER_RUNTIME_TOOLS_AND_TARGET_APP_2026-12-17.md)、[`HANDOVER_EVIDENCE_BUNDLE_PATHS_2026-12-17.md`](HANDOVER_EVIDENCE_BUNDLE_PATHS_2026-12-17.md)；另见 `HANDOVER_WIN_TEST_COMPAT_2026-12-17.md`、`B_INDEPENDENT_WORKLIST_v0.131.md`。
 - **目标软件**：连越律师工作台（`lianyue-lawyer-workbench-main` 有现有 `scripts/build-portable.ps1` 与 `dist-portable...连越工作台`；`lianyue-lawyer-workbench-git` 为当前 B/Git 协作线）。
 - **发布线未定**：先确认改哪条线，再实施下面 P0–P3；**不要同时在两条线改**。
 
