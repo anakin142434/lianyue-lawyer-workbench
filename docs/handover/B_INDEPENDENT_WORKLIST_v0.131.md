@@ -78,6 +78,20 @@
 5. 合并回 `main` 时才顺延版本号、写 `HANDOVER_vX.Y.md`、更新 `CHANGELOG.md`/`README.md`/索引并打 annotated tag。
 6. 与 A 的协调直接走微信/PR/共享接口清单，不向用户询问模块归属；A 侧文件由 A 改，共享底座先对齐。
 
+## 七点五、2026-12-17 进展（NOW-1～NOW-7 准备已完成）
+
+本轮已按第二节完成 B 侧可先行准备，交付物集中在 [`b-side-v0.131/`](b-side-v0.131/NOW-7_INTERFACE_LEDGER.md)：
+
+- NOW-1 模块 6 迁移对照：[`NOW-1_MODULE6_MIGRATION_MAP.md`](b-side-v0.131/NOW-1_MODULE6_MIGRATION_MAP.md)
+- NOW-2 事实底座 M6.0 契约草案：[`NOW-2_M6_FACTS_CONTRACT_DRAFT.md`](b-side-v0.131/NOW-2_M6_FACTS_CONTRACT_DRAFT.md)（附 `case_facts_0003.draft.sql`、`facts_types.draft.ts`）
+- NOW-3 模块 4 决策材料：[`NOW-3_MODULE4_DECISION_MATERIAL.md`](b-side-v0.131/NOW-3_MODULE4_DECISION_MATERIAL.md)
+- NOW-4 模块 7 需求单：[`NOW-4_MODULE7_TEMPLATE_REQUIREMENTS.md`](b-side-v0.131/NOW-4_MODULE7_TEMPLATE_REQUIREMENTS.md)
+- NOW-5 模块 5/C1 收尾预备：[`NOW-5_MODULE5_C1_LEFTOVERS_PREP.md`](b-side-v0.131/NOW-5_MODULE5_C1_LEFTOVERS_PREP.md)
+- NOW-6 合成夹具：[`NOW-6_SYNTHETIC_FIXTURES.md`](b-side-v0.131/NOW-6_SYNTHETIC_FIXTURES.md) + `fixtures/`
+- NOW-7 接口台账/PR 模板：[`NOW-7_INTERFACE_LEDGER.md`](b-side-v0.131/NOW-7_INTERFACE_LEDGER.md)
+
+上述均为文档/契约/合成夹具，无生产代码改动；PR #1 仍未合并，版本号/标签未动。待 A 确认 B1 编号与 seam、用户/律师拍板 D-D3/D-D4/D-D6 后按第三节开分支。
+
 ## 八、依赖与参考
 
 - [HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)：Windows 兼容修复现状、A 侧 45 项清单、环境坑。

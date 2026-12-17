@@ -7,6 +7,8 @@
 > **Windows 测试门禁兼容修复交接（2026-12-17，非发布版）**：[HANDOVER_WIN_TEST_COMPAT_2026-12-17.md](HANDOVER_WIN_TEST_COMPAT_2026-12-17.md)
 >
 > **B 侧可先行工作清单**：[B_INDEPENDENT_WORKLIST_v0.131.md](B_INDEPENDENT_WORKLIST_v0.131.md)
+>
+> **B 侧先行准备交付（NOW-1～NOW-7，2026-12-17）**：[b-side-v0.131/NOW-7_INTERFACE_LEDGER.md](b-side-v0.131/NOW-7_INTERFACE_LEDGER.md)
 
 ## 版本历史
 
