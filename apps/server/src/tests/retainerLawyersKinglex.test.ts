@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { defaultFilingDraft, type FilingDraft, type KinglexFilingStep, type KinglexRecordRequest } from '@litigation/shared';
+import { pythonInvocation } from '../pythonRuntime.js';
+import { assertPrivateFile, isPosix, removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-retainer-kinglex-'));
 const kinglexRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-kinglex-private-'));
@@ -48,8 +51,8 @@ async function recordObserved(request: KinglexRecordRequest) {
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.rmSync(kinglexRoot, { recursive: true, force: true });
+  await removeTempDir(root);
+  await removeTempDir(kinglexRoot);
 });
 
 const TEST_APPROVER = { name: '叶慧如', role: '风控专员', empId: 'SYNTHETIC-EMP-001' };
@@ -160,7 +163,7 @@ test('一键生成委托手续：落批次子目录、登记索引、绝不移�
   assert.equal(result2.success, true, `自选目录生成应成功：${result2.errors.join(';')}`);
   assert.equal(fs.existsSync(path.join(outsideDir, '01民事委托代理合同.docx')), true, '生成件应落在自选文件夹');
   assert.equal(listDocuments(caseId).length, 4, '自选文件夹（案卷外）不登记进案卷索引');
-  fs.rmSync(outsideDir, { recursive: true, force: true });
+  await removeTempDir(outsideDir);
 
   // 目录树可见
   const tree = listCaseFileTree(caseId);
@@ -171,8 +174,8 @@ test('一键生成委托手续：落批次子目录、登记索引、绝不移�
   const authorization = result.files.find((f) => f.fileName.includes('授权委托书'));
   assert.ok(authorization, '应包含授权委托书');
   const abs = path.join(originalRoot, authorization.relPath);
-  const { execFileSync } = await import('node:child_process');
-  const xml = execFileSync('python3', ['-I', '-B', '-c', `import zipfile,sys;print(zipfile.ZipFile(sys.argv[1]).read('word/document.xml').decode('utf-8'))`, abs]).toString();
+  const python = pythonInvocation(['-I', '-B', '-c', `import zipfile,sys;sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('word/document.xml'))`, abs]);
+  const xml = execFileSync(python.file, python.args).toString();
   assert.match(xml, /王生成/, '授权委托书应包含律师姓名');
   assert.match(xml, /实习律师/, '授权委托书应包含实习律师职务');
   assert.doesNotMatch(xml, /\{\{LAWYER/, '不得残留占位符');
@@ -220,8 +223,8 @@ test('结构化立案准备单、唯一台账、断点恢复与补录回执（�
   assert.equal(preparedOpponents[0].reference, '合成逐人唯一检索并回读；姓名=合成乙公司；officialId=SYNTHETIC-OPPONENT-COMPANY');
   assert.equal(new Set([preparedClients[0].reference, preparedOpponents[0].reference]).size, 2, '不能把全局 clientReference 复制为所有人的证明');
   assert.ok(preparedClients.every((party) => party.match_status === 'matched'));
-  assert.equal(fs.statSync(finalPrep.runDir!).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(finalPrep.runDir!, 'draft.json')).mode & 0o777, 0o600);
+  if (isPosix) assert.equal(fs.statSync(finalPrep.runDir!).mode & 0o777, 0o700);
+  assertPrivateFile(path.join(finalPrep.runDir!, 'draft.json'), finalPrep.runDir!);
   assert.equal(fs.existsSync(path.join(finalPrep.runDir!, 'application.json')), false, '临时输入不应额外留存');
 
   await approveFiling(caseId, finalPrep.fingerprint!);

@@ -6,6 +6,7 @@ import path from 'node:path';
 import mammoth from 'mammoth';
 import { makeFilingDraft, resolveFilingFee } from '@litigation/shared';
 import type { RetainerGenerationRequest } from '../retainerService.js';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-retainer-v070-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -55,9 +56,9 @@ function civilRequest(caseId: string): RetainerGenerationRequest {
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
-  if (process.env.KINGLEX_DATA_ROOT) fs.rmSync(process.env.KINGLEX_DATA_ROOT, { recursive: true, force: true });
-  for (const dir of temporaryDirs) fs.rmSync(dir, { recursive: true, force: true });
+  await removeTempDir(root);
+  if (process.env.KINGLEX_DATA_ROOT) await removeTempDir(process.env.KINGLEX_DATA_ROOT);
+  for (const dir of temporaryDirs) await removeTempDir(dir);
 });
 
 function filingInput() {

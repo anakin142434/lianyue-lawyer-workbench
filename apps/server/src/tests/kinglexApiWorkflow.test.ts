@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Frame, Page } from 'playwright-core';
+import { assertPrivateFile } from './helpers/winCompat.js';
 
 const privateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-kinglex-api-workflow-'));
 process.env.KINGLEX_DATA_ROOT = privateRoot;
@@ -93,7 +94,7 @@ test('首次执行由官方同源写请求学习契约，自动取得项目编�
   assert.equal(contract.steps.save_case.url, 'https://www.kinglex.cn/lawyerCenter_case_saveCase.action');
   assert.deepEqual(contract.steps.save_case.fieldNames, ['acceptDate', 'casebrief', 'clientName']);
   assert.doesNotMatch(fs.readFileSync(CONTRACT_FILE, 'utf-8'), /synthetic|9000000000000000001/);
-  assert.equal(fs.statSync(CONTRACT_FILE).mode & 0o777, 0o600);
+  assertPrivateFile(CONTRACT_FILE, privateRoot);
 });
 
 test('已有契约时直接重放页面内 API，不再触发官方按钮', async () => {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CaseOcrFileEntry, CaseOcrRunRecord } from '@litigation/shared';
+import { makeDirLink, makeFileLink, removeDirLink, removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-case-ocr-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -13,7 +14,7 @@ const { getCaseOcrStatus, runCaseIncrementalOcr, OCR_OUTPUT_DIR, OCR_MANIFEST_RE
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 function writePdf(caseRoot: string, relPath: string, text = relPath) {
@@ -151,10 +152,10 @@ test('拒绝源目录、文件和输出路径的符号链接，包括识别开�
   writePdf(caseRoot, selected);
   const outside = fs.mkdtempSync(path.join(root, 'outside-ocr-'));
   const outsidePdf = writePdf(outside, '外部.pdf');
-  fs.symlinkSync(outside, path.join(caseRoot, '外链目录'), 'dir');
-  fs.symlinkSync(outside, path.join(caseRoot, '证据/外链目录'), 'dir');
-  fs.symlinkSync(outsidePdf, path.join(caseRoot, '证据/外链.pdf'), 'file');
-  fs.symlinkSync(path.join(caseRoot, folderRelPath), path.join(caseRoot, '内链目录'), 'dir');
+  makeDirLink(outside, path.join(caseRoot, '外链目录'));
+  makeDirLink(outside, path.join(caseRoot, '证据/外链目录'));
+  makeFileLink(outsidePdf, path.join(caseRoot, '证据/外链.pdf'));
+  makeDirLink(path.join(caseRoot, folderRelPath), path.join(caseRoot, '内链目录'));
 
   const calls: string[] = [];
   const deps = fakeParser(calls);
@@ -172,34 +173,34 @@ test('拒绝源目录、文件和输出路径的符号链接，包括识别开�
   const outsideMd = path.join(outside, '正文.md');
   const originalOutput = '保留外部内容';
   fs.writeFileSync(outsideMd, originalOutput);
-  fs.symlinkSync(outside, output, 'dir');
+  makeDirLink(outside, output);
   assert.throws(() => getCaseOcrStatus(caseId, folderRelPath), /符号链接/);
   await assert.rejects(runCaseIncrementalOcr(caseId, options, deps), /符号链接/);
-  fs.unlinkSync(output);
+  removeDirLink(output);
   fs.mkdirSync(output);
 
   for (const relPath of [OCR_MANIFEST_REL, OCR_LOG_REL]) {
     const linkedRecord = path.join(caseRoot, relPath);
-    fs.symlinkSync(outsideMd, linkedRecord, 'file');
+    makeFileLink(outsideMd, linkedRecord);
     assert.throws(() => getCaseOcrStatus(caseId, folderRelPath), /符号链接/);
     await assert.rejects(runCaseIncrementalOcr(caseId, options, deps), /符号链接/);
-    fs.unlinkSync(linkedRecord);
+    removeDirLink(linkedRecord);
   }
 
-  fs.symlinkSync(outside, outputSubfolder, 'dir');
+  makeDirLink(outside, outputSubfolder);
   await assert.rejects(runCaseIncrementalOcr(caseId, options, deps), /符号链接/);
-  fs.unlinkSync(outputSubfolder);
+  removeDirLink(outputSubfolder);
   fs.mkdirSync(outputSubfolder);
   const linkedMd = path.join(outputSubfolder, '正文.md');
-  fs.symlinkSync(outsideMd, linkedMd, 'file');
+  makeFileLink(outsideMd, linkedMd);
   await assert.rejects(runCaseIncrementalOcr(caseId, options, deps), /符号链接/);
-  fs.unlinkSync(linkedMd);
+  removeDirLink(linkedMd);
   assert.deepEqual(calls, []);
 
   const failed = await runCaseIncrementalOcr(caseId, options, {
     parsePdf: async () => {
-      fs.rmdirSync(outputSubfolder);
-      fs.symlinkSync(outside, outputSubfolder, 'dir');
+      removeDirLink(outputSubfolder);
+      makeDirLink(outside, outputSubfolder);
       return { markdown: '无效输出', pageCount: 1 };
     }
   });
@@ -228,7 +229,7 @@ test('同案不同子树串行更新台账，转换期间变更源路径不会�
     await assert.rejects(runCaseIncrementalOcr(caseId, { folderRelPath: '参考', selectedPaths: [second] }, fakeParser(calls)), /正在执行/);
     assert.deepEqual(calls, []);
     fs.unlinkSync(source);
-    fs.symlinkSync(other, source, 'file');
+    makeFileLink(other, source);
   } finally {
     release();
   }

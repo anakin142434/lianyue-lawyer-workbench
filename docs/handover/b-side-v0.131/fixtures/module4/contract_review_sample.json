@@ -1,0 +1,52 @@
+{
+  "schema": "b-now-synthetic-v1",
+  "privacy": "虚构合同与当事人，仅作模块 4 测试/回归夹具。",
+  "caseId": "demo-case-0002",
+  "contract": {
+    "fileId": "file-demo-001",
+    "originalName": "示例服务合同（合成）.docx",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+    "pages": [
+      {
+        "page": 1,
+        "text": "示例服务合同\n甲方（委托方）：示例甲有限公司\n乙方（服务方）：示例乙工作室\n第一条 服务内容：乙方为甲方提供虚构的示例咨询服务。\n第二条 合同价款：人民币20000元。\n第三条 付款方式：甲方应于验收后10日内一次性支付。"
+      },
+      {
+        "page": 2,
+        "text": "第四条 违约责任：任何一方违约，应向对方支付合同总价款的30%作为违约金。\n第五条 争议解决：双方因本合同发生争议的，提交示例仲裁委员会仲裁。\n第六条 其他：本合同自双方签字盖章之日起生效。"
+      }
+    ]
+  },
+  "expectedFindings": [
+    {
+      "clauseRef": "第三条",
+      "page": 1,
+      "originalQuote": "甲方应于验收后10日内一次性支付。",
+      "issueType": "payment",
+      "riskLevel": "medium",
+      "suggestion": "示例：建议补充验收标准、发票开具与逾期付款责任（待律师确认）。",
+      "quoteVerified": true
+    },
+    {
+      "clauseRef": "第四条",
+      "page": 2,
+      "originalQuote": "任何一方违约，应向对方支付合同总价款的30%作为违约金。",
+      "issueType": "liability",
+      "riskLevel": "high",
+      "suggestion": "示例：建议核对违约金比例是否过高并明确损失赔偿范围（待律师确认）。",
+      "quoteVerified": true
+    },
+    {
+      "clauseRef": "未命中",
+      "page": 2,
+      "originalQuote": "本合同未约定保密义务。",
+      "issueType": "missing_clause",
+      "riskLevel": "low",
+      "suggestion": "示例：可考虑增加保密条款（但该引文不在原文中，应判 quoteVerified=false，不得采纳）。",
+      "quoteVerified": false
+    }
+  ],
+  "conflictExample": {
+    "note": "临时项目关联已有常顾 vs 新建常顾容器两种转正目标，均应二次确认；本夹具不落任何 cases 记录。"
+  }
+}

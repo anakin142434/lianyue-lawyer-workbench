@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { IntakeStagedItem } from '@litigation/shared';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-preserve-')));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -16,7 +17,7 @@ const { getDb } = await import('../db.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 // Verbatim structure from the real 查封、扣押、冻结财产通知书 (黄伟俊案, 龙岗法院).

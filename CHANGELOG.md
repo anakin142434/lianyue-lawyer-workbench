@@ -6,6 +6,32 @@
 
 ---
 
+## v0.134（2026-12-17）— 模块 5 执行计算表 Windows 默认 Node 路径修复
+
+- **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并。
+- **根因**：`apps\server\vendor\litigation-retainer-generator\execution_calculation.py` 默认 Node 路径写死为 POSIX `.../node/bin/node`，Windows 实际为 `node.exe`；回退 `shutil.which('node')` 在测试 PATH 中找不到，导致 `test_execution_application` 5 failures + 9 errors。本机 Node 与 `@oai/artifact-tool` 均存在。
+- **修复**：新增 `bundled_node_binary(home=None, windows=None)` 按平台选择 `node.exe`/`node`，`generate_calculation()` 改用它；显式 `EXECUTION_NODE_BINARY` 优先级不变；未改断言、未删测试。新增跨平台路径单元测试。
+- **验证**：不设 `EXECUTION_NODE_BINARY`/`ARTIFACT_TOOL_NODE_MODULES` 时 Python 生成器 **140 tests OK**（原 139 + 新增 1）。v0.133 的 9 个本地提交已推送至 `origin/fix/win-test-compat`（远端 `1366a6a`）。
+- **文档**：新增 `HANDOVER_v0.134.md`、`REMAINING_WORK_v0.134.md`，同步索引/README/AGENTS；详见 [v0.134 交接](docs/handover/HANDOVER_v0.134.md)。
+
+## v0.133（2026-12-17）— 绿色包移植与内置 Poppler/LibreOffice 运行时
+
+- **性质**：工作交接（非发布）；分支 `fix/win-test-compat`，PR #1 仍未合并；本地提交、未打 tag、未推送。
+- **发布线确认**：以 git 线为发布线，移植 `scripts\build-portable.ps1`、`scripts\launcher\Program.cs`、`scripts\portable\启动说明.txt`；旧 main 副本未改。
+- **运行时内置**：绿色包新增 `runtime\poppler`（Poppler 26.09.0-0 portable，含 pdftoppm/DLL/poppler-data 许可）与完整 `runtime\libreoffice`（26.8.3.1，不裁剪）；构建脚本新增 `-PopplerRuntimeDir`/`-LibreOfficeRuntimeDir`、assets 复制、版本与 Office→PDF→PNG 合成转换冒烟；整包实测 3207.7 MB。
+- **启动器与服务端**：启动器按自身目录注入 `LIANYUE_WORKBENCH_ROOT`/`LIBREOFFICE_BIN`/`PDFTOPPM_BIN`/`CONTRACT_REVIEW_PYTHON` 并将包内 Python 前置到子进程 PATH；服务端 `detectLibreOffice` 支持环境变量、包内与 Windows 安装路径；修复 Windows profile URL（`pathToFileURL`）、旧版 Word 兜底转换 profile 隔离、Windows DSH 启动改用 node 执行 `lib/bin.js`；打包补齐 `apps\server\assets` 避免模板注册表警告。
+- **技能随包**：`contract-review` 3.4.1 与 `build-evidence-bundle` 19.0.1 复制进仓库 `skills\`；包内 Python 下合同审查 68 tests OK、证据技能 8 个自带测试通过、`office_capabilities --app-root` 两项能力 bundled available。
+- **验证**：服务端 546/500 pass/44 fail/2 skipped（44 项均为既有 A/共享层 Windows 环境失败，B 侧无新增失败）、Web 108/108、MCP 4/4、Python 生成器 139/5 failures/9 errors（同基线）；绿色包在工作区外 `E:\lianyue-build\0.133\连越工作台` 构建并验证启动、health 200、`hasLibreOffice=true`；复制到另一盘符中文带空格路径启动通过。
+- **文档**：新增 `HANDOVER_v0.133.md`、`REMAINING_WORK_v0.133.md`，更新交接索引、README、AGENTS；详见 [v0.133 交接](docs/handover/HANDOVER_v0.133.md)。
+
+## v0.132（2026-12-17）— 工作交接：WorkBuddy 技能迁移（模块 4/6）与目标软件内置运行时方案
+
+- **性质**：工作交接（非发布）；PR #1 仍未合并，未改 `main`、未打 tag、未重启服务。
+- **WorkBuddy 技能迁移**：按 B 模块对口筛选，仅迁移 `contract-review` 3.4.1（模块 4 合同审查）与 `build-evidence-bundle` 19.0.1（模块 6 案卷梳理/证据卷）到 DSH 用户技能库；`contract-review` 68 tests OK 且 craft verify 6 项通过；`build-evidence-bundle` 8 个自带测试 PASS。
+- **目标软件内置运行能力**：调查 `office_to_pdf`/`pdf_to_png` 不可用原因；确认本机已有完整 LibreOffice 26.8.3.1（须用 `soffice.com`），Poppler 未安装；用户决定完整 LibreOffice（不裁剪）与 Poppler 均内置到目标软件 `runtime\`，不装 Windows 系统；发布线待用户确认。
+- **技能路径适配**：`build-evidence-bundle` 新增 `--app-root`/环境变量 `LIANYUE_WORKBENCH_ROOT`/`LIBREOFFICE_BIN`/`PDFTOPPM_BIN` 解析，支持目标软件内置路径（`runtime/libreoffice/program/soffice.com`、`runtime/poppler/bin/pdftoppm.exe`），不写死盘符；真实 app-root junction 验证 `office_to_pdf` bundled available。
+- **文档**：新增 `HANDOVER_v0.132.md`、`REMAINING_WORK_v0.132.md` 及 5 份分项交接；详见 [v0.132 交接](docs/handover/HANDOVER_v0.132.md)。
+
 ## v0.131（2026-12-16）— 协作基线统一：B 侧 C1 文档入口收敛与模块 5 模板治理迁移
 
 - **迁移来源与边界**：以本地已验证快照 `versions/v0.172-20261215224419.zip` 为来源，只迁移成员 B 的 C1（文档入口收敛）与模块 5（程序性材料生成模板治理/逐人当事人/生成字段校验与生成留痕）；完整保留远端 v0.130 的 8+1 架构、`nutstoreGuard`、协作文档与 A 侧模块 1/2/3/8。

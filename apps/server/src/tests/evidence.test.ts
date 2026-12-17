@@ -13,11 +13,16 @@ const {
   getWordCacheTarget,
   isInvalidVisionResponse,
   parseDocumentFile,
+  getPdfRendererStatus,
   renderPdfFirstPagesToPngs,
   splitMarkdownIntoPages,
   splitPlainTextByLines
 } = await import('../docParser.js');
 const { runtimeConfig } = await import('../config.js');
+const pdfRendererStatus = await getPdfRendererStatus();
+const pdfRenderTestOptions: { skip?: string } = pdfRendererStatus.ok
+  ? {}
+  : { skip: `PDF 渲染器不可用：${pdfRendererStatus.detail || pdfRendererStatus.kind}` };
 
 test('plain text citations use real line ranges instead of synthetic pages', () => {
   const input = Array.from({ length: 30 }, (_, i) => `第${i + 1}行：合同事实${'内容'.repeat(50)}`).join('\n');
@@ -149,7 +154,7 @@ test('Word layout/preview cache key invalidates on content change and isolates s
   }
 });
 
-test('renderPdfFirstPagesToPngs renders only the first 2 pages of a multi-page PDF', async () => {
+test('renderPdfFirstPagesToPngs renders only the first 2 pages of a multi-page PDF', pdfRenderTestOptions, async () => {
   const testDir = path.join(WORKSPACE_ROOT, '.test-tmp', 'pdf-render-two');
   fs.mkdirSync(testDir, { recursive: true });
   const filePath = path.join(testDir, 'three-pages.pdf');
@@ -168,7 +173,7 @@ test('renderPdfFirstPagesToPngs renders only the first 2 pages of a multi-page P
   }
 });
 
-test('scanned PDF defaults to 2-page vision parsing without forcing MinerU OCR', async () => {
+test('scanned PDF defaults to 2-page vision parsing without forcing MinerU OCR', pdfRenderTestOptions, async () => {
   const testDir = path.join(WORKSPACE_ROOT, '.test-tmp', 'scanned-pdf-vision');
   fs.mkdirSync(testDir, { recursive: true });
   const filePath = path.join(testDir, 'scanned-three.pdf');

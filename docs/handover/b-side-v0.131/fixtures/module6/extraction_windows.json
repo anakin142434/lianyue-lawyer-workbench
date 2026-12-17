@@ -1,0 +1,115 @@
+{
+  "schema": "b-now-synthetic-v1",
+  "privacy": "全部为虚构合成数据（示例法院/测试甲/测试乙），不含任何真实案卷、真实当事人或真实案号；仅可作测试夹具。",
+  "case": {
+    "caseId": "demo-case-0001",
+    "caseName": "示例合同纠纷案（合成）",
+    "businessCategory": "retainer",
+    "ourPosition": "plaintiff"
+  },
+  "materials": [
+    {
+      "docId": "doc-demo-001",
+      "relPath": "01_起诉材料/起诉状.pdf",
+      "docKind": "complaint",
+      "docSha256": "0000000000000000000000000000000000000000000000000000000000000001",
+      "pages": [
+        {
+          "page": 1,
+          "text": "民事起诉状\n原告：测试甲，男，1990年1月2日出生，汉族，住示例市示例区测试路1号。\n被告：示例乙科技有限公司，住所地示例市示例区示例大道2号。\n案号：（2026）示民初1号\n受理法院：示例区人民法院"
+        },
+        {
+          "page": 2,
+          "text": "诉讼请求：一、判令被告向原告支付货款人民币10000元及违约金100元；二、本案诉讼费用由被告承担。\n事实与理由：2025年3月1日，原告与被告签订《示例采购合同》，约定货款10000元。原告已按约交付货物，被告未按期付款。"
+        }
+      ]
+    },
+    {
+      "docId": "doc-demo-002",
+      "relPath": "02_合同/示例采购合同.pdf",
+      "docKind": "contract",
+      "docSha256": "0000000000000000000000000000000000000000000000000000000000000002",
+      "pages": [
+        {
+          "page": 1,
+          "text": "示例采购合同\n甲方（买方）：示例乙科技有限公司\n乙方（卖方）：测试甲\n合同总价：人民币10000元\n付款期限：2025年4月1日前付清。"
+        },
+        {
+          "page": 2,
+          "text": "争议解决：双方同意由示例区人民法院管辖。\n签约日期：2025年3月1日"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "selection": {
+      "note": "selectKeyPages 应取每份首页、含案号/法院锚点页、末页，每份不超过 3 页。"
+    },
+    "acceptedQuotes": [
+      {
+        "field": "caseNumber",
+        "value": "（2026）示民初1号",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 1,
+        "quote": "（2026）示民初1号",
+        "quoteVerified": true
+      },
+      {
+        "field": "court",
+        "value": "示例区人民法院",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 1,
+        "quote": "受理法院：示例区人民法院",
+        "quoteVerified": true
+      },
+      {
+        "field": "ourParties",
+        "value": "测试甲",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 1,
+        "quote": "原告：测试甲",
+        "quoteVerified": true
+      },
+      {
+        "field": "opponentParties",
+        "value": "示例乙科技有限公司",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 1,
+        "quote": "被告：示例乙科技有限公司",
+        "quoteVerified": true
+      },
+      {
+        "field": "causeOfAction",
+        "value": "买卖合同纠纷",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 2,
+        "quote": "《示例采购合同》",
+        "quoteVerified": true
+      }
+    ],
+    "rejectedQuotes": [
+      {
+        "field": "court",
+        "value": "示例市中级人民法院",
+        "source": "01_起诉材料/起诉状.pdf",
+        "page": 1,
+        "quote": "示例市中级人民法院",
+        "reason": "引文未在对应页原文中逐字命中（合成用例：原文只有示例区人民法院）"
+      }
+    ],
+    "conflictExample": {
+      "field": "court",
+      "values": [
+        "示例区人民法院",
+        "示例市中级人民法院"
+      ],
+      "note": "如两份材料对法院写法不一致，应并排展示、不预选；本夹具故意不提供第二份法院原文，用于测试 rejected/冲突不成立场景。"
+    },
+    "needsOcrPageExample": {
+      "source": "03_扫描件/示例扫描证据.pdf",
+      "page": 1,
+      "text": "",
+      "expected": "无文本页标 needs_ocr 或 warning，不自动调用 OCR/视觉模型。"
+    }
+  }
+}

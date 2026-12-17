@@ -24,6 +24,7 @@ import { DEFAULT_FILING_APPROVER, filingFeeText } from '@litigation/shared';
 import { getCaseRow } from './db.js';
 import { listLawyers } from './lawyerService.js';
 import { executeOfficialFilingApi } from './kinglexApiWorkflow.js';
+import { pythonInvocation } from './pythonRuntime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHANNEL_SCRIPT = path.join(__dirname, '..', 'vendor', 'kinglex', 'application_channel.py');
@@ -83,7 +84,8 @@ interface LedgerState {
 function runChannel(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     // 只运行仓库内的确定性台账程序，参数不经过 shell，不允许它访问网络。
-    execFile('python3', ['-I', '-B', CHANNEL_SCRIPT, ...args], {
+    const python = pythonInvocation(['-I', '-B', CHANNEL_SCRIPT, ...args]);
+    execFile(python.file, python.args, {
       timeout: 30000,
       maxBuffer: 2 * 1024 * 1024,
       env: { PATH: process.env.PATH || '/usr/bin:/bin', PYTHONIOENCODING: 'utf-8' }

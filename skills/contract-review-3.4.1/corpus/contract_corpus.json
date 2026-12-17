@@ -1,0 +1,540 @@
+{
+  "status": "historical_structure_only",
+  "records": [
+    {
+      "type": "合伙合作类",
+      "record_id": "historical-001",
+      "clause_headings": []
+    },
+    {
+      "type": "争议解决类",
+      "record_id": "historical-002",
+      "clause_headings": [
+        "当事人"
+      ]
+    },
+    {
+      "type": "委托代理类",
+      "record_id": "historical-003",
+      "clause_headings": []
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-004",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-005",
+      "clause_headings": []
+    },
+    {
+      "type": "保密与竞业类",
+      "record_id": "historical-006",
+      "clause_headings": [
+        "当事人",
+        "保密"
+      ]
+    },
+    {
+      "type": "保密与竞业类",
+      "record_id": "historical-007",
+      "clause_headings": [
+        "保密",
+        "知识产权"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-008",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-009",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-010",
+      "clause_headings": [
+        "争议解决"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-011",
+      "clause_headings": [
+        "解除",
+        "转让"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-012",
+      "clause_headings": []
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-013",
+      "clause_headings": []
+    },
+    {
+      "type": "法律服务质量类",
+      "record_id": "historical-014",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-015",
+      "clause_headings": [
+        "履行期限",
+        "保密",
+        "知识产权",
+        "违约责任"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-016",
+      "clause_headings": [
+        "履行期限",
+        "保密",
+        "知识产权"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-017",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-018",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-019",
+      "clause_headings": []
+    },
+    {
+      "type": "其他协议",
+      "record_id": "historical-020",
+      "clause_headings": []
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-021",
+      "clause_headings": [
+        "标的",
+        "价款",
+        "付款",
+        "转让"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-022",
+      "clause_headings": []
+    },
+    {
+      "type": "其他协议",
+      "record_id": "historical-023",
+      "clause_headings": [
+        "交付",
+        "验收",
+        "知识产权",
+        "争议解决",
+        "通知送达",
+        "不可抗力",
+        "解除",
+        "转让",
+        "担保"
+      ]
+    },
+    {
+      "type": "其他协议",
+      "record_id": "historical-024",
+      "clause_headings": [
+        "付款",
+        "保密",
+        "知识产权",
+        "违约责任",
+        "争议解决",
+        "通知送达",
+        "不可抗力",
+        "解除",
+        "担保"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-025",
+      "clause_headings": []
+    },
+    {
+      "type": "保密与竞业类",
+      "record_id": "historical-026",
+      "clause_headings": [
+        "保密",
+        "知识产权",
+        "解除"
+      ]
+    },
+    {
+      "type": "争议解决类",
+      "record_id": "historical-027",
+      "clause_headings": []
+    },
+    {
+      "type": "争议解决类",
+      "record_id": "historical-028",
+      "clause_headings": []
+    },
+    {
+      "type": "委托代理类",
+      "record_id": "historical-029",
+      "clause_headings": []
+    },
+    {
+      "type": "委托代理类",
+      "record_id": "historical-030",
+      "clause_headings": []
+    },
+    {
+      "type": "法律服务质量类",
+      "record_id": "historical-031",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-032",
+      "clause_headings": []
+    },
+    {
+      "type": "建设施工类",
+      "record_id": "historical-033",
+      "clause_headings": [
+        "当事人"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-034",
+      "clause_headings": [
+        "交付",
+        "违约责任",
+        "解除"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-035",
+      "clause_headings": [
+        "交付"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-036",
+      "clause_headings": []
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-037",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-038",
+      "clause_headings": [
+        "验收",
+        "不可抗力"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-039",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-040",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "法律服务质量类",
+      "record_id": "historical-041",
+      "clause_headings": []
+    },
+    {
+      "type": "法律服务质量类",
+      "record_id": "historical-042",
+      "clause_headings": []
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-043",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-044",
+      "clause_headings": [
+        "保密"
+      ]
+    },
+    {
+      "type": "合伙合作类",
+      "record_id": "historical-045",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-046",
+      "clause_headings": [
+        "解除"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-047",
+      "clause_headings": [
+        "解除"
+      ]
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-048",
+      "clause_headings": [
+        "违约责任",
+        "争议解决"
+      ]
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-049",
+      "clause_headings": [
+        "付款",
+        "验收",
+        "违约责任",
+        "不可抗力"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-050",
+      "clause_headings": []
+    },
+    {
+      "type": "争议解决类",
+      "record_id": "historical-051",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-052",
+      "clause_headings": [
+        "当事人"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-053",
+      "clause_headings": []
+    },
+    {
+      "type": "委托代理类",
+      "record_id": "historical-054",
+      "clause_headings": []
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-055",
+      "clause_headings": [
+        "解除"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-056",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-057",
+      "clause_headings": [
+        "付款"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-058",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-059",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-060",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-061",
+      "clause_headings": []
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-062",
+      "clause_headings": [
+        "争议解决"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-063",
+      "clause_headings": [
+        "争议解决"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-064",
+      "clause_headings": [
+        "违约责任",
+        "解除"
+      ]
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-065",
+      "clause_headings": [
+        "违约责任"
+      ]
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-066",
+      "clause_headings": []
+    },
+    {
+      "type": "保密与竞业类",
+      "record_id": "historical-067",
+      "clause_headings": [
+        "保密",
+        "知识产权",
+        "违约责任",
+        "争议解决",
+        "通知送达"
+      ]
+    },
+    {
+      "type": "劳动用工类",
+      "record_id": "historical-068",
+      "clause_headings": [
+        "履行期限",
+        "保密",
+        "知识产权",
+        "违约责任",
+        "解除"
+      ]
+    },
+    {
+      "type": "合伙合作类",
+      "record_id": "historical-069",
+      "clause_headings": [
+        "付款",
+        "知识产权",
+        "违约责任",
+        "通知送达"
+      ]
+    },
+    {
+      "type": "争议解决类",
+      "record_id": "historical-070",
+      "clause_headings": [
+        "保密",
+        "违约责任",
+        "通知送达",
+        "不可抗力"
+      ]
+    },
+    {
+      "type": "租赁类",
+      "record_id": "historical-071",
+      "clause_headings": [
+        "交付",
+        "不可抗力",
+        "解除"
+      ]
+    },
+    {
+      "type": "借贷与债权债务类",
+      "record_id": "historical-072",
+      "clause_headings": [
+        "付款",
+        "保密",
+        "违约责任",
+        "争议解决",
+        "通知送达",
+        "不可抗力",
+        "转让"
+      ]
+    },
+    {
+      "type": "买卖与担保类",
+      "record_id": "historical-073",
+      "clause_headings": [
+        "价款",
+        "交付",
+        "保密",
+        "知识产权",
+        "违约责任",
+        "解除"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-074",
+      "clause_headings": [
+        "争议解决",
+        "通知送达",
+        "不可抗力"
+      ]
+    },
+    {
+      "type": "其他文书",
+      "record_id": "historical-075",
+      "clause_headings": [
+        "付款",
+        "交付",
+        "验收",
+        "保密",
+        "知识产权",
+        "争议解决",
+        "通知送达",
+        "不可抗力",
+        "解除",
+        "转让"
+      ]
+    }
+  ],
+  "note": "旧评分及名称已移出发行资产；此基线仅供结构参考，不用作新版评分验收",
+  "schema_version": "2.0",
+  "errors": []
+}

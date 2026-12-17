@@ -1,0 +1,182 @@
+"""Whole-text, source preservation and adverse-input tests for Word changes."""
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+from docx import Document
+from docx.oxml.ns import qn
+import risk_engine as e
+import docx_redliner as dr
+from document_model import file_hash,text_hash,docx_blocks
+from file_parser import parse_any_file,_parse_docx
+from revision_plan import build_revision_plan,validate_plan
+
+
+class Redline(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.root=Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def source(self,text,name='source.docx'):
+        path=self.root/name; doc=Document()
+        for line in text.split('\n'): doc.add_paragraph(line)
+        doc.save(path); return path
+
+    def result(self,path,items='excessive_exemption'):
+        return e.analyze(parse_any_file(str(path)),mode='partial',fix_items=items)
+
+    def test_F02_full_sentence_and_unchanged_neighbor(self):
+        src=self.source('本合同为服务合同。\n乙方对任何损失概不负责。\n交货地点为北京。')
+        r=self.result(src); expected=next(x['revised'] for x in r['risks'] if x['id']=='excessive_exemption')
+        digest=file_hash(src); target=self.root/'result.docx'
+        out=dr.redline(str(src),r,str(target),False)
+        self.assertEqual(out['applied'],1)
+        self.assertEqual(parse_any_file(str(target)),f'本合同为服务合同。\n{expected}\n交货地点为北京。')
+        self.assertEqual(file_hash(src),digest)
+        self.assertEqual(_parse_docx(str(target),'original'),parse_any_file(str(src)))
+
+    def test_full_fix_plan_and_readback(self):
+        src=self.source('本合同为服务合同。\n乙方对任何损失概不负责。\n交货地点为北京。')
+        r=e.analyze(parse_any_file(str(src)),mode='full-fix')
+        out=dr.redline(str(src),r,str(self.root/'full.docx'),False)
+        self.assertGreaterEqual(out['applied'],1)
+        self.assertTrue(out['readback_verified'])
+        self.assertIn('交货地点为北京。',parse_any_file(out['path']))
+        self.assertEqual(_parse_docx(out['path'],'original'),parse_any_file(str(src)))
+
+    def test_F02_short_statistic_not_replaced(self):
+        text='本合同为服务合同。甲方有权检查进度。甲方有权要求汇报。'
+        src=self.source(text); r=self.result(src,'unilateral_rights')
+        out=dr.redline(str(src),r,str(self.root/'result.docx'),False)
+        self.assertEqual(out['applied'],0); self.assertTrue(out['skipped'])
+        self.assertEqual(parse_any_file(out['path']),text)
+
+    def test_F02_amount_target_not_price(self):
+        text='本合同总价款100万元。违约金50万元。'
+        src=self.source(text); r=self.result(src,'penalty_high')
+        plan=build_revision_plan(src,r)
+        edit=plan['entries'][0]['edits'][0]
+        self.assertEqual(text[edit['start']:edit['end']],'违约金50万元。')
+        out=dr.redline(str(src),r,str(self.root/'result.docx'),False)
+        self.assertEqual(parse_any_file(out['path']),text)
+
+    def test_F02_reviewed_plan_fills_exact_target(self):
+        src=self.source('本合同总价款100万元。违约金50万元。')
+        r=self.result(src,'penalty_high'); plan=build_revision_plan(src,r)
+        entry=plan['entries'][0]
+        entry.update(status='ready',reviewed=True,revised='违约金按双方确认的实际损失承担。',reasons=[])
+        target=self.root/'reviewed.docx'
+        out=dr.redline(str(src),r,str(target),False,plan)
+        self.assertEqual(out['applied'],1)
+        self.assertEqual(parse_any_file(str(target)),'本合同总价款100万元。违约金按双方确认的实际损失承担。')
+
+    def test_F02_repeated_occurrences_all_handled(self):
+        src=self.source('乙方对损失概不负责。\n乙方对损失概不负责。')
+        r=self.result(src); out=dr.redline(str(src),r,str(self.root/'r.docx'),False)
+        revised=next(x['revised'] for x in r['risks'] if x['id']=='excessive_exemption')
+        self.assertEqual(out['applied'],2)
+        self.assertEqual(parse_any_file(out['path']),revised+'\n'+revised)
+
+    def test_F02_stale_source_rejected(self):
+        src=self.source('乙方对损失概不负责。'); r=self.result(src)
+        d=Document(src); d.add_paragraph('新增条款。'); d.save(src)
+        with self.assertRaises(ValueError): dr.redline(str(src),r,str(self.root/'r.docx'))
+        self.assertFalse((self.root/'r.docx').exists())
+
+    def test_F02_changed_plan_target_rejected(self):
+        src=self.source('乙方对损失概不负责。'); r=self.result(src); plan=build_revision_plan(src,r)
+        plan['entries'][0]['edits'][0]['start']=1
+        with self.assertRaises(ValueError): dr.redline(str(src),r,str(self.root/'r.docx'),False,plan)
+
+    def test_F02_rich_runs_not_duplicate(self):
+        src=self.root/'rich.docx'; d=Document(); p=d.add_paragraph()
+        p.add_run('乙方对任何损失').bold=True; p.add_run('概不负责。'); d.save(src)
+        out=dr.redline(str(src),self.result(src),str(self.root/'r.docx'),False)
+        self.assertEqual(out['applied'],1)
+        with zipfile.ZipFile(out['path']) as z:
+            self.assertIn(b'<w:b',z.read('word/document.xml'))
+
+    def test_F02_break_run_is_withheld(self):
+        src=self.root/'break.docx'; d=Document(); p=d.add_paragraph(); run=p.add_run('乙方'); run.add_break(); run.add_text('对损失概不负责。'); d.save(src)
+        out=dr.redline(str(src),self.result(src),str(self.root/'r.docx'),False)
+        self.assertEqual(out['applied'],0); self.assertTrue(out['skipped'])
+        self.assertEqual(parse_any_file(out['path']),parse_any_file(str(src)))
+
+    def test_F03_table_order(self):
+        src=self.root/'table.docx'; d=Document(); d.add_paragraph('第一条')
+        d.add_table(rows=1,cols=1).cell(0,0).text='第二条'; d.add_paragraph('第三条'); d.save(src)
+        self.assertEqual(parse_any_file(str(src)),'第一条\n第二条\n第三条')
+
+    def test_F03_append_readback(self):
+        src=self.source('本合同为服务合同。双方按约履行。'); r=self.result(src,'notice_delivery')
+        out=dr.redline(str(src),r,str(self.root/'r.docx'),False)
+        revised=next(x['revised'] for x in r['risks'] if x['id']=='notice_delivery')
+        self.assertEqual(out['appended'],1)
+        self.assertEqual(parse_any_file(out['path']),parse_any_file(str(src))+'\n'+revised)
+
+    def test_F10_risk_only_api_denied(self):
+        src=self.source('乙方对损失概不负责。'); r=e.analyze(parse_any_file(str(src)),mode='risk-only')
+        with self.assertRaises(ValueError): dr.redline(str(src),r,str(self.root/'r.docx'))
+        self.assertFalse((self.root/'r.docx').exists())
+
+    def test_F10_partial_preserves_other_sentence(self):
+        text='乙方对损失概不负责。\n本合同押金1000元。'
+        src=self.source(text); r=self.result(src)
+        out=dr.redline(str(src),r,str(self.root/'r.docx'),False)
+        self.assertEqual(out['applied'],1)
+        self.assertIn('本合同押金1000元。',parse_any_file(out['path']))
+
+    def test_F10_outside_scope_plan_rejected(self):
+        src=self.source('乙方对损失概不负责。'); r=self.result(src); plan=build_revision_plan(src,r)
+        plan['entries'][0]['risk_id']='notice_delivery'
+        with self.assertRaises(ValueError): validate_plan(src,r,plan)
+
+    def test_F11_missing_revised_never_deletes(self):
+        src=self.source('乙方对损失概不负责。'); r=self.result(src)
+        next(x for x in r['risks'] if x['id']=='excessive_exemption').pop('revised')
+        out=dr.redline(str(src),r,str(self.root/'r.docx'),False)
+        self.assertEqual(out['applied'],0); self.assertTrue(out['skipped'])
+        self.assertEqual(parse_any_file(out['path']),parse_any_file(str(src)))
+
+    def test_F12_old_comments_removed(self):
+        src=self.source('乙方对损失概不负责。'); d=Document(src)
+        dr._add_comments(d,[(100,'OLD_COMMENT')]); d.save(src)
+        out=dr.redline(str(src),self.result(src),str(self.root/'r.docx'),False)
+        with zipfile.ZipFile(out['path']) as z:
+            self.assertNotIn('word/comments.xml',z.namelist())
+            self.assertNotIn(b'commentReference',z.read('word/document.xml'))
+
+    def test_F12_new_comments_and_revision_setting(self):
+        src=self.source('乙方对损失概不负责。')
+        out=dr.redline(str(src),self.result(src),str(self.root/'r.docx'),True)
+        with zipfile.ZipFile(out['path']) as z:
+            self.assertIn('word/comments.xml',z.namelist())
+            self.assertIn(b'trackRevisions',z.read('word/settings.xml'))
+            self.assertNotIn(b'trackChanges',z.read('word/settings.xml'))
+
+    def test_F01_redline_same_source_denied(self):
+        src=self.source('乙方对损失概不负责。'); before=file_hash(src)
+        with self.assertRaises(ValueError): dr.redline(str(src),self.result(src),str(src))
+        self.assertEqual(file_hash(src),before)
+
+    def test_F01_two_versions_preflight(self):
+        src=self.source('乙方对损失概不负责。'); paths=dr.version_paths(src,self.root)
+        Path(paths[1]).write_bytes(b'existing')
+        with self.assertRaises(FileExistsError): dr.emit_versions(str(src),self.result(src),str(self.root))
+        self.assertFalse(Path(paths[0]).exists()); self.assertEqual(Path(paths[1]).read_bytes(),b'existing')
+
+    def test_two_versions_identical_visible_text(self):
+        src=self.source('乙方对损失概不负责。')
+        out=dr.emit_versions(str(src),self.result(src),str(self.root))
+        self.assertEqual(parse_any_file(out['redline']['path']),parse_any_file(out['clean']['path']))
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)

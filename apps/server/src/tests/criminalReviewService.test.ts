@@ -13,6 +13,7 @@ import {
   type CriminalReviewRunRecord,
   type CriminalReviewSourceRef
 } from '@litigation/shared';
+import { makeFileLink, removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-criminal-review-')));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -35,7 +36,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 after(async () => {
   await closeAllCaseWatchers();
   closeDb();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 function virtualCase(name: string, category: 'criminal' | 'civil' = 'criminal') {
@@ -129,7 +130,7 @@ test('预检零模型零 OCR，三选二精确范围、路径/类别/符号链�
   writePdf(rootPath, scan);
   writePdf(rootPath, outside);
   writePdf(rootPath, `${CRIMINAL_REVIEW_ROOT}/旧批次/旧成果.pdf`);
-  fs.symlinkSync(path.join(rootPath, readable), path.join(rootPath, '卷宗/外链.pdf'));
+  makeFileLink(path.join(rootPath, readable), path.join(rootPath, '卷宗/外链.pdf'));
 
   let modelCalls = 0;
   let ocrCalls = 0;

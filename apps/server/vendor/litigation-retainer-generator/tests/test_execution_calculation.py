@@ -37,5 +37,12 @@ class CalculationTests(unittest.TestCase):
   self.e['needs_review']=True
   p=self.m.calculation_payload(self.e,{'performance':{'status':'none','source':'律师核实'}})
   self.assertIsNone(p['ordinary_base']);self.assertIsNone(p['remaining_principal']);self.assertEqual(p['performance_status'],'判项待逐项核对')
+ def test_default_node_binary_uses_windows_exe_suffix(self):
+  home=Path('/fake/home')
+  win=self.m.bundled_node_binary(home,True)
+  posix=self.m.bundled_node_binary(home,False)
+  self.assertEqual(win.name,'node.exe')
+  self.assertEqual(posix.name,'node')
+  self.assertTrue(str(win).replace('\\','/').endswith('.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'))
 
 if __name__=='__main__':unittest.main()

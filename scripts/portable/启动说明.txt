@@ -1,0 +1,72 @@
+连越律师工作台（Windows 绿色包）
+========================================
+
+一、首次使用
+  1. 把整个「连越工作台」文件夹解压/拷贝到本机磁盘（建议非系统盘，例如 D:\连越工作台）。
+     不要只复制「启动工作台.exe」——它依赖同目录的 runtime、apps、packages、node_modules。
+  2. 双击「启动工作台.exe」。服务就绪后自动打开浏览器（通常 1–2 秒，窗口会打印「服务已就绪（xxx ms）」）。
+     若已有工作台在运行，双击只会再换开一个页面，不会重复启动服务、也不会报错。
+     若浏览器没自动打开，手动访问窗口里显示的地址。
+  3. 首次使用建议先配置模型 Key：把同目录的 .env.example 复制一份并改名为 .env，用记事本填写：
+       DEEPSEEK_API_KEY=你的Key
+     不填也能启动，但对话、材料阅读、OCR 等在线能力不可用。
+  4. 可选配置（同样写在 .env）：
+       CASE_STORAGE_ROOT   案卷存放根目录，建议独立数据盘，例如 CASE_STORAGE_ROOT=E:\案卷
+       PORT                端口，默认 3090
+       PYTHON_BIN          一般不用填：包内已带 Python 3（runtime\python，含 python-docx）。
+                           只有想改用本机 Python 时才写这一行，例如 PYTHON_BIN=D:\Python312\python.exe
+       LIBREOFFICE_BIN     一般不用填：包内已带完整 LibreOffice（runtime\libreoffice）；
+                            只有想改用本机 LibreOffice 时才写，例如 LIBREOFFICE_BIN=D:\LibreOffice\program\soffice.com
+       PDFTOPPM_BIN        一般不用填：包内已带 Poppler（runtime\poppler）；只有想改用本机 pdftoppm.exe 时才写
+  5. 改完 .env 后关闭窗口重新双击 exe 生效（窗口不会热加载配置）。
+
+二、访问与关闭
+  · 地址：http://127.0.0.1:3090/ （.env 里改了 PORT 则用新端口）
+  · 服务只在 127.0.0.1 监听，不对局域网开放。
+  · 关闭黑色命令行窗口即停止服务；用任务管理器结束也不会留下后台 node 进程。
+
+三、端口占用怎么办
+  · 启动后立刻退出并提示端口占用（EADDRINUSE）：说明 3090 已被别的程序占用。
+  · 办法一：在 .env 里写 PORT=3091，重新双击 exe。
+  · 办法二：结束旧进程。任务管理器 → 详细信息 → 找到 node.exe 结束；
+    或在 PowerShell 执行：
+      Get-NetTCPConnection -LocalPort 3090 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+  · 注意：同一个案卷目录（CASE_STORAGE_ROOT）同时只允许一个工作台进程；要并行开两份，请给第二份换一个目录。
+  · 已有实例时再双击：v0.143 起会直接打开页面并退出（退出码 0），不再出现红色报错或「按回车退出」。
+    若你看到「已有另一个工作台在使用同一案卷目录」，说明两次启动撞在一起，直接用已打开的那个页面即可。
+
+四、数据默认位置
+  · 未设置 CASE_STORAGE_ROOT 时，案卷根目录为 %USERPROFILE%\LitigationHarnessData。
+  · 页面里改的模型/端口等设置会写到 <案卷根目录>\.litigation-harness-settings.json。
+  · 运行期状态（dsh 内核会话、缓存）在 <案卷根目录>\.dsh-runtime。
+  · 绿色包本身不含任何案卷、数据库、日志和真实 .env；升级时保留原 .env 与案卷目录即可。
+
+五、包内目录
+  runtime\node\        内置 Node 运行时，目标机无需安装 Node
+  runtime\python\      内置 Python 3（含 python-docx），委托手续/时间轴/技能脚本无需另装 Python
+  runtime\poppler\     内置 Poppler（pdftoppm 及依赖），PDF 页面渲染无需另装 Poppler
+  runtime\libreoffice\ 内置完整 LibreOffice（不裁剪），.doc/.wps 转换与 Word 固定版式无需另装 Office
+  apps\server\dist     服务端（Fastify）
+  apps\server\vendor   委托手续生成器、立案模板等随包脚本
+  apps\web\dist        前端静态资源
+  packages\shared      共享类型/规则包
+  packages\legal-mcp   法律 MCP 服务（对话中调用案卷工具）
+  skills\              内置办案技能（含 contract-review 合同审查、build-evidence-bundle 证据卷）
+  node_modules\        生产依赖（已展平为真实文件，不含软链/快捷方式）
+  .env.example         配置模板（复制成 .env 使用）
+  启动说明.txt         本文件
+
+六、常见问题
+  · 提示「未找到 Node 运行时」：runtime\node 被安全软件隔离或解压不完整，重新解压整个压缩包。
+  · 提示「缺少服务端产物 apps\server\dist\index.js」：包不完整，重新打包/解压。
+  · 窗口一闪而过：服务异常退出时窗口会停住并显示退出码；仍闪退可用 PowerShell 进入包目录执行 .\启动工作台.exe 查看报错。
+  · 双击后窗口一闪即退、无任何报错（v0.142 及更早可能出现）：包目录位于符号链接/目录联接（junction）之下时，
+    老版本入口判定会把「不是入口」误判成立，导致服务不启动。v0.143 已改为按真实路径判定；若仍遇到，
+    请把整个「连越工作台」文件夹拷贝到本机真实磁盘路径后再双击。
+  · 浏览器打开是白屏：确认 apps\web\dist\index.html 存在；也可手动刷新一次。
+  · 首次启动较慢（几秒到十几秒）属正常，服务在初始化数据库与索引。
+  · 生成委托手续提示「未找到 Python」：runtime\python 被安全软件隔离或解压不完整；也可在 .env 用 PYTHON_BIN 指向本机 python.exe。
+
+七、与仓库开发版并存
+  仓库根目录的「启动工作台.cmd / 启动工作台.ps1」是开发机源码运行入口，需要 Node 与 pnpm；
+  绿色包只使用包内「启动工作台.exe」作为唯一入口，两者互不影响。

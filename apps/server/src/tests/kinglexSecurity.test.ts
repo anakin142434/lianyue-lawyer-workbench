@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertPrivateFile } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-kinglex-security-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -28,7 +29,7 @@ test('隔离目录独立保存金助理凭据和浏览器资料，且不连接�
     assert.equal(cdpEndpoint(), null);
     await saveCredentials('fixture-isolated-account', 'fixture-isolated-password');
     assert.equal(hasCredentials(), true);
-    assert.equal(fs.statSync(credentialsPath).mode & 0o777, 0o600);
+    assertPrivateFile(credentialsPath, privateRoot);
     assert.equal(JSON.parse(fs.readFileSync(credentialsPath, 'utf-8')).account, 'fixture-isolated-account');
   } finally {
     process.env.KINGLEX_ACCOUNT = previousAccount;

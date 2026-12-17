@@ -125,12 +125,29 @@ const HEARING_PREPARATION_TOOLS = new Set([
   'get_case_profile', 'list_case_tree', 'search_case_evidence', 'read_document_pages'
 ]);
 
-function resolveDshBin(): string {
-  const localBin = path.join(WORKSPACE_ROOT, 'apps/server/node_modules/.bin/dsh');
-  if (fs.existsSync(localBin)) return localBin;
-  const rootBin = path.join(WORKSPACE_ROOT, 'node_modules/.bin/dsh');
-  if (fs.existsSync(rootBin)) return rootBin;
-  return 'dsh';
+/**
+ * 解析 dsh 启动方式。
+ *
+ * Windows 上不能直接 spawn `node_modules/.bin/dsh`（无扩展名 shell 脚本）或 dsh.CMD
+ * （Node 在不打开 shell 时拒绝执行 .cmd），因此优先用当前 node 可执行文件跑 dsh 包的 CLI 入口：
+ * `process.execPath <pkg>/lib/bin.js`，在 macOS/Linux 上同样成立且不依赖 PATH。
+ */
+export function resolveDshLaunch(workspaceRoot: string = WORKSPACE_ROOT): { command: string; prefixArgs: string[] } {
+  const cliCandidates = [
+    path.join(workspaceRoot, 'apps/server/node_modules/@deepseek-ai/dsh/lib/bin.js'),
+    path.join(workspaceRoot, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
+  ];
+  for (const cli of cliCandidates) {
+    if (fs.existsSync(cli)) return { command: process.execPath, prefixArgs: [cli] };
+  }
+  const binCandidates = [
+    path.join(workspaceRoot, 'apps/server/node_modules/.bin/dsh'),
+    path.join(workspaceRoot, 'node_modules/.bin/dsh')
+  ];
+  for (const bin of binCandidates) {
+    if (fs.existsSync(bin)) return { command: bin, prefixArgs: [] };
+  }
+  return { command: process.platform === 'win32' ? 'dsh.cmd' : 'dsh', prefixArgs: [] };
 }
 
 /**
@@ -412,7 +429,7 @@ async function getOrCreateDshHarness(
   const dshHome = path.join(runtimeConfig.caseStorageRoot, '.dsh-runtime');
   fs.mkdirSync(dshHome, { recursive: true });
   const patchPath = profile?.patchPath || writeDshPatch(dshHome, `legal-${caseId}`, buildLegalPatchYaml(caseId, plan));
-  const dshBin = resolveDshBin();
+  const dshLaunch = resolveDshLaunch();
 
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -430,8 +447,8 @@ async function getOrCreateDshHarness(
 
   const harness = dshHarnessFactory({
     launch: {
-      command: dshBin,
-      args: ['--profile', profile?.minimal ? 'sdk-minimal' : 'sdk', '--patch', patchPath],
+      command: dshLaunch.command,
+      args: [...dshLaunch.prefixArgs, '--profile', profile?.minimal ? 'sdk-minimal' : 'sdk', '--patch', patchPath],
       cwd: profile?.cwd || caseRootPath,
       env: childEnv,
       requestTimeoutMs: 180_000

@@ -1,0 +1,89 @@
+{
+  "schema": "b-now-synthetic-v1",
+  "privacy": "全部虚构合成数据；仅作 M6 事实底座单测/回归夹具。",
+  "caseId": "demo-case-0001",
+  "documents": [
+    {
+      "docId": "doc-demo-001",
+      "relPath": "01_起诉材料/起诉状.pdf",
+      "docSha256": "0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "docId": "doc-demo-002",
+      "relPath": "02_合同/示例采购合同.pdf",
+      "docSha256": "0000000000000000000000000000000000000000000000000000000000000002"
+    }
+  ],
+  "candidateFacts": [
+    {
+      "operationId": "demo-op-001",
+      "factType": "timeline",
+      "title": "签订采购合同",
+      "statement": "测试甲与示例乙科技有限公司于2025年3月1日签订《示例采购合同》。",
+      "eventDate": "2025-03-01",
+      "subjectRef": "测试甲",
+      "sourceDocId": "doc-demo-001",
+      "sourcePage": 2,
+      "sourceQuote": "2025年3月1日，原告与被告签订《示例采购合同》",
+      "confidence": 0.9
+    },
+    {
+      "operationId": "demo-op-002",
+      "factType": "claim",
+      "title": "货款本金",
+      "statement": "原告请求被告支付货款人民币10000元。",
+      "subjectRef": "测试甲",
+      "objectRef": "示例乙科技有限公司",
+      "sourceDocId": "doc-demo-001",
+      "sourcePage": 2,
+      "sourceQuote": "判令被告向原告支付货款人民币10000元",
+      "confidence": 0.95
+    },
+    {
+      "operationId": "demo-op-003",
+      "factType": "legal_relation",
+      "title": "买卖合同关系",
+      "statement": "测试甲与示例乙科技有限公司之间存在买卖合同关系。",
+      "subjectRef": "测试甲",
+      "objectRef": "示例乙科技有限公司",
+      "sourceDocId": "doc-demo-002",
+      "sourcePage": 1,
+      "sourceQuote": "甲方（买方）：示例乙科技有限公司\n乙方（卖方）：测试甲",
+      "confidence": 0.85
+    },
+    {
+      "operationId": "demo-op-004",
+      "factType": "timeline",
+      "title": "合同约定付款期限",
+      "statement": "合同约定被告应于2025年4月1日前付清货款。",
+      "eventDate": "2025-03-01",
+      "subjectRef": "测试甲",
+      "sourceDocId": "doc-demo-002",
+      "sourcePage": 1,
+      "sourceQuote": "付款期限：2025年4月1日前付清。",
+      "confidence": 0.8,
+      "note": "与 demo-op-001 同 eventDate 但同 subjectRef，statement 不同，用于测试冲突分组不自动选边。"
+    },
+    {
+      "operationId": "demo-op-005",
+      "factType": "timeline",
+      "title": "未命中引文示例",
+      "statement": "示例：引文不在对应页原文中。",
+      "eventDate": "2025-05-01",
+      "sourceDocId": "doc-demo-001",
+      "sourcePage": 1,
+      "sourceQuote": "这句话不在起诉状第一页原文中",
+      "confidence": 0.2,
+      "expectedRejectReason": "quote_not_verified"
+    }
+  ],
+  "staleScenario": {
+    "factOperationId": "demo-op-002",
+    "after": "把 doc-demo-001 的 sourcePage 文本改为不再包含 sourceQuote，或 sourceDocSha256 改为不同值后调用 verify/confirm",
+    "expected": "事实标 stale；confirm 返回 409 FACT_SOURCE_STALE；写 mark_stale 审计；不得仍可导出/被模块 7 消费。"
+  },
+  "idempotencyScenario": {
+    "submitSameOperationIdTwice": "demo-op-001",
+    "expected": "只产生一条事实；返回同一 id；审计 create 只有一条。"
+  }
+}

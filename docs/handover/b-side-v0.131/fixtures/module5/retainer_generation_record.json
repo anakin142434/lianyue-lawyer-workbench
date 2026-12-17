@@ -1,0 +1,44 @@
+{
+  "schema": "b-now-synthetic-v1",
+  "privacy": "虚构模板与输入，仅作模块 5 留痕迁表兼容测试夹具。",
+  "record": {
+    "id": "gen-demo-0001",
+    "caseId": "demo-case-0001",
+    "registryVersion": "demo-registry-v1",
+    "templateSnapshot": [
+      {
+        "key": "demo_template_a",
+        "profile": "civil",
+        "fileName": "demo_template_a.docx",
+        "kind": "demo_kind",
+        "role": "demo_role",
+        "version": "v1",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000004"
+      }
+    ],
+    "inputsSnapshot": {
+      "caseId": "demo-case-0001",
+      "clientName": "测试甲",
+      "demoField": "示例值"
+    },
+    "outputFiles": [
+      {
+        "fileName": "demo-output-1.docx",
+        "kind": "demo_kind",
+        "role": "demo_role",
+        "relPath": "01_委托合同与授权委托书/demo-output-1.docx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000005"
+      }
+    ],
+    "batchDirRelPath": "01_委托合同与授权委托书",
+    "createdAt": "2026-12-17T00:00:00.000Z"
+  },
+  "migrationExpectation": {
+    "legacyJson": "旧 JSON 记录读取与 SQLite 新表读取应返回完全相同的 RetainerTemplateGenerationRecord 结构（忽略 createdBy/operationId 等可选新字段）",
+    "newColumns": {
+      "created_by": "demo-user",
+      "operation_id": "demo-gen-op-0001"
+    },
+    "duplicateOperationId": "重复 operation_id 只写一条记录"
+  }
+}

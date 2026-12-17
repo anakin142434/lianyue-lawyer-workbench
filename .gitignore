@@ -33,3 +33,7 @@ __pycache__/
 
 # ZCode 本地工具配置
 .zcode/
+
+# 绿色包构建产物与本地内置运行时（由 scripts/build-portable.ps1 组装，不入库）
+dist-portable/
+runtime/

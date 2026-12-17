@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import mammoth from 'mammoth';
 import { runtimeConfig } from '../config.js';
@@ -175,11 +176,12 @@ export async function readLegacyWord(filePath: string): Promise<string> {
   }
   if (!runtimeConfig.libreOfficeBin) return '';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-doc-'));
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lo-profile-'));
   try {
     await execFileAsync(
       runtimeConfig.libreOfficeBin,
-      ['--headless', '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', tmp, filePath],
-      { timeout: 60_000 }
+      [`-env:UserInstallation=${pathToFileURL(profileDir).href}`, '--headless', '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', tmp, filePath],
+      { timeout: 60_000, windowsHide: true }
     );
     const base = path.basename(filePath, path.extname(filePath));
     const out = path.join(tmp, `${base}.txt`);
@@ -187,8 +189,9 @@ export async function readLegacyWord(filePath: string): Promise<string> {
   } catch {
     return '';
   } finally {
-    // 临时文件只落在 /tmp，绝不写案卷目录
+    // 临时文件只落在系统临时目录，绝不写案卷目录
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(profileDir, { recursive: true, force: true });
   }
 }
 
