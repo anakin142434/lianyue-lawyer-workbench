@@ -65,8 +65,42 @@ export function expandHome(p: string): string {
   return p;
 }
 
-function detectLibreOffice(): string | null {
-  const candidates = [
+/**
+ * 探测 LibreOffice：用于 .doc/.wps 转 .docx、Word 固定版式转 PDF、旧版 Office 正文提取。
+ * 优先级：LIBREOFFICE_BIN（显式配置）> 绿色包内置 runtime/libreoffice > Windows 安装目录 > macOS/Linux 常见路径。
+ * Windows 统一优先使用 soffice.com：soffice.exe 是 GUI 启动器，--version 无 stdout，版本探测/技能会失败。
+ */
+export function detectLibreOffice(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  appRoot: string = WORKSPACE_ROOT
+): string | null {
+  const configured = env.LIBREOFFICE_BIN?.trim();
+  const bundled = platform === 'win32'
+    ? path.join(appRoot, 'runtime', 'libreoffice', 'program', 'soffice.com')
+    : path.join(appRoot, 'runtime', 'libreoffice', 'program', 'soffice');
+  const installed = platform === 'win32'
+    ? [
+        ...(env.ProgramFiles ? [env.ProgramFiles] : ['C:\\Program Files']).flatMap((base) => [
+          path.join(base, 'LibreOffice', 'program', 'soffice.com'),
+          path.join(base, 'LibreOffice', 'program', 'soffice.exe')
+        ]),
+        ...(env['ProgramFiles(x86)'] ? [env['ProgramFiles(x86)']] : ['C:\\Program Files (x86)']).flatMap((base) => [
+          path.join(base, 'LibreOffice', 'program', 'soffice.com'),
+          path.join(base, 'LibreOffice', 'program', 'soffice.exe')
+        ]),
+        ...(env.LOCALAPPDATA
+          ? [
+              path.join(env.LOCALAPPDATA, 'Programs', 'LibreOffice', 'program', 'soffice.com'),
+              path.join(env.LOCALAPPDATA, 'Programs', 'LibreOffice', 'program', 'soffice.exe')
+            ]
+          : [])
+      ]
+    : [];
+  const candidates: Array<string | undefined> = [
+    configured,
+    bundled,
+    ...installed,
     '/Applications/LibreOffice.app/Contents/MacOS/soffice',
     '/opt/homebrew/bin/soffice',
     '/usr/local/bin/soffice',
@@ -74,7 +108,7 @@ function detectLibreOffice(): string | null {
     '/usr/bin/libreoffice'
   ];
   for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+    if (c && fs.existsSync(c)) return c;
   }
   return null;
 }

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import mammoth from 'mammoth';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -13,6 +13,7 @@ import { runtimeConfig } from './config.js';
 import { createModelClient, describeActualModel, getModelRequestDefaults, resolveVisionModel } from './modelProvider.js';
 import { getOcrGatewayApiKey, parsePdfWithMineru, wrapImageAsPdf } from './mineruClient.js';
 import { execPythonAsync } from './pythonRuntime.js';
+import { cleanupOrphanedLibreOfficeProcesses } from './libreOfficeRuntime.js';
 
 export interface ParsedDocumentResult {
   pages: DocumentPage[];
@@ -129,21 +130,31 @@ async function extractNativePdfPages(pdfBuffer: Buffer): Promise<{ pages: Docume
   }
 }
 
-function convertViaLibreOffice(inputAbsPath: string, outFormat: 'docx' | 'pdf', outDir: string): Promise<string> {
+async function convertViaLibreOffice(inputAbsPath: string, outFormat: 'docx' | 'pdf', outDir: string): Promise<string> {
+  if (!runtimeConfig.libreOfficeBin) {
+    throw new Error('未检测到 LibreOffice，无法转换旧版 .doc/.wps 文件');
+  }
+  // 先清理上次超时/异常中断遗留的孤儿 soffice，避免单实例启动器被占住后误报「bootstrap.ini 已损坏」。
+  await cleanupOrphanedLibreOfficeProcesses().catch(() => undefined);
+  // 闭包内不能再依赖 runtimeConfig 的可变字段做类型收窄，先固定本地常量。
+  const libreOfficeBin = runtimeConfig.libreOfficeBin;
   return new Promise((resolve, reject) => {
-    if (!runtimeConfig.libreOfficeBin) {
-      reject(new Error('未检测到 LibreOffice，无法转换旧版 .doc/.wps 文件'));
-      return;
-    }
     fs.mkdirSync(outDir, { recursive: true });
     const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lo-profile-'));
+    // Windows 下 %TEMP% 形如 C:\Users\xxx\AppData\Local\Temp：直接拼成 file://C:\... 是非法 URL，
+    // soffice 收到后不报错也不退出，会一直挂到 execFile 超时。统一用 pathToFileURL 生成 file:///C:/...
+    const profileUrl = pathToFileURL(profileDir).href;
     execFile(
-      runtimeConfig.libreOfficeBin,
-      [`-env:UserInstallation=file://${profileDir}`, '--headless', '--convert-to', outFormat, '--outdir', outDir, inputAbsPath],
-      { timeout: 60_000 },
-      (err) => {
+      libreOfficeBin,
+      [`-env:UserInstallation=${profileUrl}`, '--headless', '--convert-to', outFormat, '--outdir', outDir, inputAbsPath],
+      { timeout: 60_000, windowsHide: true },
+      (err: Error | null) => {
         fs.rmSync(profileDir, { recursive: true, force: true });
         if (err) {
+          // 超时后 soffice 可能残留；延迟半秒再定向清理，不改写本次错误。
+          setTimeout(() => {
+            void cleanupOrphanedLibreOfficeProcesses().catch(() => undefined);
+          }, 500);
           reject(err);
           return;
         }
