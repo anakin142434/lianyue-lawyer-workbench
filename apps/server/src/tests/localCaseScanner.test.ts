@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AiDirDecision } from '../localCaseScanner.js';
+import { makeDirLink, removeTempDir } from './helpers/winCompat.js';
 
 const WORKSPACE_ROOT = path.resolve(process.cwd(), '../..');
 const testRoot = path.join(WORKSPACE_ROOT, '.test-tmp', 'local-case-scanner');
+await removeTempDir(testRoot);
 const storageRoot = path.join(testRoot, 'storage');
 const scanTargetRoot = path.join(testRoot, 'local-files');
 
@@ -20,7 +22,7 @@ const { scanLocalCasesWithAi, isContractReviewMatter, isStandaloneContractReview
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(testRoot, { recursive: true, force: true });
+  await removeTempDir(testRoot);
 });
 
 test('AI 递归识别多层目录、独立子项目、四大业务类别，并跳过隐藏与软链目录', async () => {
@@ -70,10 +72,9 @@ test('AI 递归识别多层目录、独立子项目、四大业务类别，并�
   fs.writeFileSync(path.join(tree, '律所常用软件安装包/setup.exe'), 'binary', 'utf-8');
   fs.mkdirSync(path.join(tree, '.git/objects'), { recursive: true });
   fs.mkdirSync(path.join(tree, 'node_modules/pkg'), { recursive: true });
-  fs.symlinkSync(
+  makeDirLink(
     path.join(tree, '张某某涉嫌诈骗罪一审辩护'),
-    path.join(tree, '链接快捷方式_诈骗案'),
-    'dir'
+    path.join(tree, '链接快捷方式_诈骗案')
   );
 
   const visitedSnapshots: string[] = [];

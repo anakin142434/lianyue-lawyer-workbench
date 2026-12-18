@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CaseProfile } from '@litigation/shared';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cnindex-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -21,7 +22,7 @@ const { analyzeIntakeFiles } = await import('../intakeEngine.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 // Text materials keep real Chinese case numbers (pdf-lib's standard fonts

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WECHAT_UNBOUND_PERSON_KEY } from '@litigation/shared';
 import type { AddTeamTodoEventInput, CreateTeamTodoInput, TeamPerson, TeamTodoItem } from '@litigation/shared';
+import { assertPrivateFile, makeDirLink, makeFileLink, removeTempDir } from './helpers/winCompat.js';
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-team-todos-'));
 process.env.CASE_STORAGE_ROOT = path.join(sandbox, 'case-storage');
@@ -77,9 +78,9 @@ beforeEach(async () => {
   await useDevice('A');
 });
 
-after(() => {
+after(async () => {
   closeDb();
-  fs.rmSync(sandbox, { recursive: true, force: true });
+  await removeTempDir(sandbox);
 });
 
 test('人员发现只看第一层普通目录，同名不同路径不合并，私有配置为 0600', async () => {
@@ -87,11 +88,11 @@ test('人员发现只看第一层普通目录，同名不同路径不合并，�
     fs.mkdirSync(path.join(fixture.workLogRoot, name));
   }
   fs.writeFileSync(path.join(fixture.workLogRoot, '普通文件.txt'), '不应读取正文');
-  fs.symlinkSync(path.join(fixture.workLogRoot, '张律师'), path.join(fixture.workLogRoot, '符号链接'), 'dir');
+  makeDirLink(path.join(fixture.workLogRoot, '张律师'), path.join(fixture.workLogRoot, '符号链接'));
   const initial = await discoverTeamMembers();
   assert.deepEqual(initial.filter((member) => member.available).map((member) => member.name).sort(), ['张律师', '李律师']);
   assert.ok(initial.every((member) => /^person_[0-9a-f]{32}$/.test(member.personKey)));
-  assert.equal(fs.statSync(path.join(fixture.deviceA, 'team-todos.json')).mode & 0o777, 0o600);
+  assertPrivateFile(path.join(fixture.deviceA, 'team-todos.json'), fixture.deviceA);
   assert.equal(fs.existsSync(path.join(fixture.todoRoot, 'team-todos.json')), false);
 
   const secondRoot = path.join(fixture.root, 'second-work-logs');
@@ -422,7 +423,7 @@ test('损坏、超大、符号链接和半截文件隔离进 issues，不删除�
   const temporaryPath = path.join(itemsDir, 'todo_00000000-0000-4000-8000-000000000004.json.tmp');
   fs.writeFileSync(corruptPath, '{broken json');
   fs.writeFileSync(oversizedPath, Buffer.alloc(1024 * 1024 + 1, 65));
-  fs.symlinkSync(validItemPath, symlinkPath);
+  makeFileLink(validItemPath, symlinkPath);
   fs.writeFileSync(temporaryPath, '{half JSON');
   const eventDir = path.join(fixture.todoRoot, 'events', created.todoId);
   fs.mkdirSync(eventDir);
@@ -465,7 +466,7 @@ test('工作日志或共享目录未挂载均不误删配置，新写入明确�
   const realRoot = path.join(fixture.root, 'real-todo-root');
   const linkedRoot = path.join(fixture.root, 'linked-todo-root');
   fs.mkdirSync(realRoot);
-  fs.symlinkSync(realRoot, linkedRoot, 'dir');
+  makeDirLink(realRoot, linkedRoot);
   await updateTeamTodoConfig({ todoRoot: linkedRoot });
   await rejectsStatus(createTeamTodo({
     content: '符号链接根写入应被拒绝', recordedByPersonKey: fixture.zhang.personKey, operationId: 'symlink-todo-root', source: 'workbench'

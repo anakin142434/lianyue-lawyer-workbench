@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 import { strToU8, zipSync } from 'fflate';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-business-control-'));
@@ -15,7 +16,7 @@ const { createDeadline, deleteDeadline, editDeadline, findImportedDeadline, list
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 function writeRecords(records: unknown[]): string {

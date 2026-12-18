@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { makeDirLink, removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-case-safety-')));
 process.env.CASE_STORAGE_ROOT = root;
@@ -20,7 +21,7 @@ afterEach(() => mock.restoreAll());
 after(async () => {
   await closeAllCaseWatchers();
   closeDb();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('核对同步只在单案目录明确 ENOENT 且父目录可读时删除，非 /Volumes IO 异常整批中止且零删除', async () => {
@@ -86,7 +87,7 @@ test('登记按 realpath 与 resolve 双向查重，扫描也识别任一路径�
   const alias = path.join(root, '案件软链入口');
   fs.mkdirSync(target);
   fs.writeFileSync(path.join(target, '起诉状.txt'), '虚构起诉状');
-  fs.symlinkSync(target, alias, 'dir');
+  makeDirLink(target, alias);
 
   const first = registerExistingCaseFolder({ rootPath: target, caseName: '双向查重案件', businessCategory: 'civil' });
   const viaAlias = registerExistingCaseFolder({ rootPath: alias, caseName: '不应重复', businessCategory: 'civil' });
@@ -97,7 +98,7 @@ test('登记按 realpath 与 resolve 双向查重，扫描也识别任一路径�
   const secondAlias = path.join(root, '另一案件软链入口');
   fs.mkdirSync(secondTarget);
   fs.writeFileSync(path.join(secondTarget, '仲裁申请书.txt'), '虚构仲裁材料');
-  fs.symlinkSync(secondTarget, secondAlias, 'dir');
+  makeDirLink(secondTarget, secondAlias);
   const viaAliasFirst = registerExistingCaseFolder({ rootPath: secondAlias, caseName: '反向查重案件', businessCategory: 'civil' });
   const viaReal = registerExistingCaseFolder({ rootPath: secondTarget, caseName: '也不应重复', businessCategory: 'civil' });
   assert.equal(viaReal.existed, true);

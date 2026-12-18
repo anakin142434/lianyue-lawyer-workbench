@@ -6,6 +6,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { isLoopbackHostname, isLoopbackOrigin, isWorkbenchOrigin, registerLocalApiGuard } from '../localApiGuard.js';
+import { assertPrivateFile, removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-security-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -35,7 +36,7 @@ app.patch('/api/settings', async (req) => updateRuntimeSettings(req.body));
 after(async () => {
   await app.close();
   releaseAllStorageRootLocks();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('localApiGuard 统一保护所有 /api 非 GET/HEAD/OPTIONS', async () => {
@@ -134,7 +135,7 @@ test('设置候选成功落盘后原子替换，权限为 0600 且无临时残�
   assert.equal(saved.chatModel, 'atomic-model');
   assert.equal(saved.chatContextWindow, 131072);
   assert.equal(saved.qwenReasoningEffort, 'high');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertPrivateFile(file, root);
   assert.equal(fs.readdirSync(root).some((name) => name.includes('.tmp')), false);
 });
 

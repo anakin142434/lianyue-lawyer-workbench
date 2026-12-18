@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-attorney-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -13,7 +14,7 @@ const { listCases } = await import('../db.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('只读取摘要 frontmatter 中明确的承办律师，不采信正文或占位值', () => {

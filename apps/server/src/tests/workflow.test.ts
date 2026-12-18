@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-workflow-'));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -25,7 +26,7 @@ const caseId = created.profile.caseId;
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 test('deadline operation id is idempotent', () => {

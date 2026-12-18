@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { denyDirRead, dirReadDenySkip, removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-file-tree-integrity-')));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -10,19 +11,19 @@ const { createNewCase, closeAllCaseWatchers } = await import('../caseManager.js'
 const { listCaseFileTree } = await import('../caseFiles.js');
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
-test('目录读取错误必须失败，不能静默把子树当空目录', () => {
+test('目录读取错误必须失败，不能静默把子树当空目录', dirReadDenySkip(), () => {
   const { rootPath, profile } = createNewCase({ caseName: '虚拟目录读取错误' });
   const target = path.join(rootPath, '07_客户补充材料', '受限目录');
   fs.mkdirSync(target, { recursive: true });
   fs.writeFileSync(path.join(target, '不得丢失.txt'), 'virtual');
-  fs.chmodSync(target, 0);
+  const restore = denyDirRead(target);
   try {
     assert.throws(() => listCaseFileTree(profile.caseId), /读取|目录|权限|失败/);
   } finally {
-    fs.chmodSync(target, 0o700);
+    restore();
   }
 });
 

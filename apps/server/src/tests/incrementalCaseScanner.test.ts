@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AiDirClassifierFn } from '../localCaseScanner.js';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-incremental-'));
 const storageRoot = path.join(root, 'storage');
@@ -29,7 +30,7 @@ const waitUntilIdle = async () => {
 
 after(async () => {
   await scanner.stopIncrementalCaseScanner();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('指定目录自动检查建立基线、仅提示新增案件且可忽略', async () => {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-command-'));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -28,7 +29,7 @@ __setDshHarnessFactoryForTests((options) => {
 after(async () => {
   await closeAllDshHarnesses();
   __setDshHarnessFactoryForTests();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 test('明确证据目录快捷入口不调用模型', async () => {

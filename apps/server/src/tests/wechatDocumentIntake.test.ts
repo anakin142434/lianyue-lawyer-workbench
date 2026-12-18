@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 import { after, test } from 'node:test';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-document-intake-test-'));
@@ -82,7 +83,9 @@ async function intake(options: {
   });
 }
 
-after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+after(async () => {
+  await removeTempDir(tmpRoot);
+});
 
 test('明示到期日校验：正文出现才接受，缺失/推算一律拒绝', () => {
   assert.equal(verifyExplicitDate('2027-06-30', '保全期限至 2027年6月30日'), '2027-06-30');

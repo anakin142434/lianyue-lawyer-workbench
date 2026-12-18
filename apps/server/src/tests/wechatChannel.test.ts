@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { assertPrivateFile, makeDirLink, removeTempDir } from './helpers/winCompat.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-channel-test-'));
 process.env.WECHAT_CHANNEL_DATA_ROOT = tmpRoot;
@@ -109,9 +110,9 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
 });
 
-after(() => {
+after(async () => {
   server?.close();
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  await removeTempDir(tmpRoot);
 });
 
 test('iLink 取码请求头与响应字段符合官方协议', async () => {
@@ -170,7 +171,7 @@ test('私有状态文件落在本机隔离目录，权限 0600，且不写进案
   writeState(state);
   const target = path.join(tmpRoot, 'wechat-channel.json');
   assert.ok(fs.existsSync(target));
-  assert.equal(fs.statSync(target).mode & 0o777, 0o600);
+  assertPrivateFile(target, tmpRoot);
   const reloaded = readState();
   assert.equal(reloaded.config.enabled, true);
   assert.deepEqual(reloaded.config, { ...DEFAULT_WECHAT_CONFIG, enabled: true });
@@ -331,7 +332,7 @@ test('diskSearch 只扫存储根真实直接案件目录，两字姓名命中且
   fs.writeFileSync(path.join(direct, '身份证.txt'), '甲乙 身份证号 SYNTHETIC-ID-CASE');
   fs.writeFileSync(path.join(parentCase, '身份证.txt'), '父级不应读取 SYNTHETIC-ID-PARENT');
   fs.writeFileSync(path.join(grandparentCase, '身份证.txt'), '祖父级不应读取 SYNTHETIC-ID-ANCESTOR');
-  fs.symlinkSync(parentCase, path.join(root, '甲乙链接案'), 'dir');
+  makeDirLink(parentCase, path.join(root, '甲乙链接案'));
   const hits = await searchOnDisk(['甲乙', '身份证号']);
   assert.ok(hits.length > 0);
   assert.deepEqual([...new Set(hits.map((hit) => hit.caseName))], ['甲乙案']);

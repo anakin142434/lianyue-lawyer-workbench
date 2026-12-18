@@ -182,9 +182,21 @@ function fsyncDirectory(target: string): void {
   try {
     fd = fs.openSync(target, fs.constants.O_RDONLY);
     fs.fsyncSync(fd);
+  } catch (error) {
+    // Windows 没有目录 fsync 语义（对目录句柄 fsync 会 EPERM）；文件内容在 rename/link 前
+    // 已经 fsync，目录项已由同一个原子 replace/link 落盘。仅对该平台限制降级，POSIX 仍严格抛错。
+    if (process.platform === 'win32' && isUnsupportedDirectoryFsync(error)) return;
+    throw error;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
+}
+
+function isUnsupportedDirectoryFsync(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error
+    ? String((error as { code: unknown }).code)
+    : '';
+  return code === 'EPERM' || code === 'EISDIR' || code === 'EINVAL' || code === 'EBADF' || code === 'ENOTSUP';
 }
 
 function atomicReplace(target: string, data: Buffer): void {
@@ -317,8 +329,15 @@ export function writeTeamTodoConfig(config: TeamTodoConfig): void {
   const target = teamTodoConfigPath();
   const payload = encodedRecord({ schemaVersion: 1, ...config });
   atomicReplace(target, payload);
-  const mode = fs.statSync(target).mode & 0o777;
-  if (mode !== 0o600) throw teamTodoError('团队待办私有配置权限必须为 0600', 500);
+  const stat = fs.lstatSync(target);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw teamTodoError('团队待办私有配置必须是普通文件且不能是符号链接', 500);
+  }
+  // Windows 没有 POSIX 0600 权限位语义；仅 POSIX 强制校验权限，Windows 由私有目录隔离 + 非链接校验兜底。
+  if (process.platform !== 'win32') {
+    const mode = stat.mode & 0o777;
+    if (mode !== 0o600) throw teamTodoError('团队待办私有配置权限必须为 0600', 500);
+  }
 }
 
 function issue(code: string, message: string, target?: string, todoId?: string, eventId?: string): TeamTodoIssue {

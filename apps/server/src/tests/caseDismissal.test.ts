@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-dismiss-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -14,7 +15,7 @@ const { scanLocalCasesWithAi } = await import('../localCaseScanner.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 function seedCaseWithDocument(caseName: string) {

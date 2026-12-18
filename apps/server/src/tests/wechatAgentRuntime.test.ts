@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { removeTempDir, toPosixPath } from './helpers/winCompat.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-agent-runtime-test-'));
 process.env.CASE_STORAGE_ROOT = path.join(tmpRoot, 'cases');
@@ -35,7 +36,7 @@ function context(rawText: string, fromUserId = 'wx-runtime') {
 after(async () => {
   __setDshHarnessFactoryForTests();
   await closeAllDshHarnesses();
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  await removeTempDir(tmpRoot);
 });
 
 test('不同发送人的 dsh 会话、全电脑工作区与持久 sessionId 相互隔离', async () => {
@@ -85,7 +86,7 @@ test('微信 patch 开放原生工具与专用 skill，不包含自研白名单�
   assert.match(patch, /danger-full-access/);
   assert.match(patch, /workspaceRoot: !!js process\.cwd\(\)/);
   assert.match(patch, /skill-filesystem/);
-  assert.match(patch, /\.agents\/skills/);
+  assert.match(toPosixPath(patch), /\.agents\/skills/);
   assert.doesNotMatch(patch, /litigation-wechat-tool-guard/);
   assert.doesNotMatch(patch, /litigation-wechat-channel-mcp/);
   assert.doesNotMatch(patch, /LITIGATION_WECHAT_AGENT_TOKEN/);

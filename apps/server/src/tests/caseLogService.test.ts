@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import OpenAI from 'openai';
 import type { CaseProfile } from '@litigation/shared';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-case-logs-'));
 process.env.CASE_STORAGE_ROOT = storage;
@@ -46,9 +47,9 @@ beforeEach(() => {
 
 afterEach(() => mock.restoreAll());
 
-after(() => {
+after(async () => {
   closeDb();
-  fs.rmSync(storage, { recursive: true, force: true });
+  await removeTempDir(storage);
 });
 
 function seedCase(id: string, name: string, caseNumber = '', options: Partial<CaseProfile> = {}): string {

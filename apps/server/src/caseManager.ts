@@ -988,9 +988,11 @@ export async function reconcileCaseFolders(): Promise<{
   for (const item of all) {
     const resolved = path.resolve(item.rootPath);
     const volumeMatch = resolved.match(/^\/Volumes\/([^/]+)(?:\/|$)/);
-    if (volumeMatch) {
+    const driveMatch = resolved.match(/^([A-Za-z]):[\\/]/);
+    const mountRoot = volumeMatch ? `/Volumes/${volumeMatch[1]}` : driveMatch ? `${driveMatch[1]}:\\` : '';
+    if (mountRoot) {
       try {
-        if (!fs.statSync(`/Volumes/${volumeMatch[1]}`).isDirectory()) {
+        if (!fs.statSync(mountRoot).isDirectory()) {
           unmountedSkipped += 1;
           continue;
         }

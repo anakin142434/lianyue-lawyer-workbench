@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-files-status-'));
 process.env.CASE_STORAGE_ROOT = root;
@@ -25,7 +26,7 @@ const { getCaseRow, getDb, listCases } = await import('../db.js');
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 test('结案只写文件夹 JSON，列表可读且后续保存不覆盖；归档入口尚未开放', () => {
@@ -184,7 +185,12 @@ test('reconcileCaseFolders 保留已绑定但路径暂不可用的案卷，清�
     true
   );
 
-  const unmountedFake = path.join('/Volumes', '__TEST_UNMOUNTED_DISK_9999__', '外置盘未挂载案件');
+  const missingDriveRoot = process.platform === 'win32'
+    ? Array.from({ length: 26 }, (_, index) => `${String.fromCharCode(65 + index)}:\\`).find((driveRoot) => !fs.existsSync(driveRoot)) || ''
+    : '';
+  const unmountedFake = missingDriveRoot
+    ? path.join(missingDriveRoot, '__TEST_UNMOUNTED_DISK_9999__', '外置盘未挂载案件')
+    : path.join('/Volumes', '__TEST_UNMOUNTED_DISK_9999__', '外置盘未挂载案件');
   saveCaseRow(
     {
       caseId: 'case_unmounted_1',

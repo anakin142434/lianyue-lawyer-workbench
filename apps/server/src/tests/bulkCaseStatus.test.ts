@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTempDir } from './helpers/winCompat.js';
 import { INBOX_FOLDER_PATH } from '@litigation/shared';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-bulk-status-'));
@@ -14,7 +15,7 @@ const { getCaseRow, getDb, listDocuments, upsertDocument } = await import('../db
 
 after(async () => {
   await closeAllCaseWatchers();
-  fs.rmSync(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 function seedRelatedRecords(caseId: string, caseName: string, rootPath: string) {
