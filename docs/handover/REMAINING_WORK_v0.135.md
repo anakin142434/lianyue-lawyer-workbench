@@ -2,6 +2,7 @@
 
 - **性质**：工作待办（非发布）。配套交接：[`HANDOVER_v0.135.md`](HANDOVER_v0.135.md)。
 - **当前状态**：PR #1–#6 已合并；`main` = `6b8bc6c`（文档提交随后）；未打 tag。
+- **2026-12-18 补充（仅文档，待确认）**：B 侧已产出 [B1 接口契约与评审清单](b-side-v0.135/B1_MOD6_PROFILE_CANDIDATES_CONTRACT.md)（`case_profile_candidates` 表/服务/路由/抽取管线/UI 接线与 A/共享 seam）、[待拍板事项决策简报](b-side-v0.135/DECISION_BRIEF_v0.135.md)（D-D3/D-D4/D-D6/P0-5、`@oai/artifact-tool` 内置、tag/Release）；B1 仍等 A 回复，决策项待律师/owner 勾选。
 
 ## 已完成（本轮）
 
