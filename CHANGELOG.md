@@ -6,6 +6,14 @@
 
 ---
 
+## v0.138（2026-12-18）— 模块 6 画像候选 B1 落地、A-5 Windows 测试门禁清零、A-6 C1 剩余调用点收口
+
+- **模块 6 画像候选 B1（服务层 / 六段管线 / 候选路由 / 面板接线）**：新增 `apps/server/src/profileCandidates.ts`（候选表读写、去重 upsert、采纳事务、手填 409 保护、驳回/恢复、驳回沉淀）；`caseProfileExtractor.ts` 升级为六段管线（本地材料加载 → 关键页 → 字段切窗 → 逐份模型抽取 → 逐字引用校验 → 案号聚类/冲突），直写只保留严格门槛，其余全部落候选并附原因；`routes/caseAnalysis.ts` 新增候选列表/采纳/驳回/恢复路由并扩展 `extract-profile` 响应；`CaseInfoPanel.tsx` 最小接线 `ProfileCandidateReview` 与恢复入口；抽取链路零 OCR/视觉外呼。
+- **A-5 Windows 测试门禁清零**：`teamTodoStore.ts` 增加 Windows 目录 fsync 平台降级与 POSIX 权限位条件校验；`caseManager.ts` 补充 Windows 未挂载盘符保护；22 个 A/共享层测试文件改用 `winCompat` 的临时目录清理、junction 链接、权限/不可读目录/路径分隔符跨平台辅助；服务端 Windows 全量由 45 fail 降至 0 fail，未删除测试、未放宽业务断言。
+- **A-6 C1 剩余调用点收口**：`caseNumberIndex.ts`、`intakeEngine.ts`、`routes/intake.ts`、`wechatChannel/documentIntake.ts`、`wechatChannel/fileSummary.ts` 全部切换 `parseDocumentForUse` 显式策略（OCR 只在显式 `forceMineru`/显式 OCR 兜底路径）；新增 4 项零外呼守卫测试。
+- **验证**：四包 `pnpm build` exit 0；服务端 584 tests / 582 pass / 0 fail / 2 skipped（缺 PDF 渲染器的 evidence 契约显式 skip）；Web 117/117；Legal MCP 4/4；Python 委托生成器 140/140；本机 3090 服务已启动，`/api/health` ok，首页资源 `assets/index-B4-a47MR.js` 与本机构建一致。
+- **文档与发布**：分支 `feat/mod6-profile-candidates-b1` 已合并；新增 [HANDOVER_v0.138.md](docs/handover/HANDOVER_v0.138.md)，同步索引/README/AGENTS，打 annotated tag `v0.138`。详见 [v0.138 交接](docs/handover/HANDOVER_v0.138.md)。
+
 ## v0.137（2026-12-18）— B1 数据库迁移基座、候选表建表与案件资料手填保护底座（解除 B 侧阻塞）
 
 - **A-1（B1 迁移基座 + 候选表）**：新增 `apps/server/migrations/0001_case_profile_candidates.sql`、`apps/server/src/dbMigrations.ts` 与 `apps/server/src/migrateCli.ts`（`pnpm db:migrate` / `pnpm db:migrate:dry-run`），支持编号 SQL 扫描、防重复编号、SHA-256 防篡改、dry-run 零写入、存量库迁移前 `WAL checkpoint + VACUUM INTO` 非覆盖备份及单迁移事务失败回滚；接入 `db.ts:getDb()` 自动初始化并在构建时同步拷贝至 `apps/server/dist/migrations/`。

@@ -2,6 +2,8 @@
 
 > **强制协作规则**：本项目采用增量交接制度。任何 Agent 或开发者每完成一轮有效迭代，都必须在本目录新增对应版本的 `HANDOVER_vX.Y.md`，并在下表登记，确保后续接手者无需翻看历史聊天记录即可完整理解设计思路、踩坑约束与当前状态。
 >
+> **v0.138 正式发布（2026-12-18；模块 6 画像候选 B1 落地、A-5 Windows 测试门禁清零、A-6 C1 剩余调用点收口）**：[HANDOVER_v0.138.md](HANDOVER_v0.138.md)
+>
 > **v0.137 正式发布（2026-12-18；A 侧完成 A-1～A-4，B 侧可恢复开发）**：[HANDOVER_v0.137.md](HANDOVER_v0.137.md) · 修订方案：[B1_MIGRATION_AND_PROFILE_GUARD_PLAN.md](../architecture/B1_MIGRATION_AND_PROFILE_GUARD_PLAN.md)
 >
 > **v0.136 工作交接（2026-12-18，非发布；B 侧暂停等待 A 侧）**：[HANDOVER_v0.136.md](HANDOVER_v0.136.md) · 后续待办：[REMAINING_WORK_v0.136.md](REMAINING_WORK_v0.136.md) · 版本说明书：[VERSION_NOTES_v0.136.md](VERSION_NOTES_v0.136.md) · A 侧待实现：[A_SIDE_TODO_v0.135.md](b-side-v0.135/A_SIDE_TODO_v0.135.md)
@@ -39,6 +41,7 @@
 
 | 版本 | 日期 | 摘要 | 文档链接 |
 | :--- | :--- | :--- | :--- |
+| **v0.138** | 2026-12-18 | 模块 6 画像候选 B1 闭环（服务层、六段管线、4 个候选路由、`CaseInfoPanel` 接线与 19 项服务端测试 + 2 项 Web 测试）；A-5 Windows 测试门禁清零（22 个测试文件 + `teamTodoStore.ts` + `caseManager.ts`，服务端 584/582/0/2）；A-6 C1 剩余 5 个调用点显式策略（新增 4 项零外呼守卫）；`pnpm build` exit 0、Web 117/117、MCP 4/4、Python 140/140，3090 已重启核验。 | [HANDOVER_v0.138.md](HANDOVER_v0.138.md) |
 | **v0.137** | 2026-12-18 | A 侧落地 B1 数据库迁移基座（`apps/server/migrations/`、`dbMigrations.ts`、`migrateCli.ts`、`0001_case_profile_candidates.sql`）、`db.ts` 保存保留 `fieldManualEdits`、`PATCH /api/cases/:caseId/profile` 六字段手填登记及 A-4/A-7 共享写域书面确认，正式解除 B 侧阻塞；561+115+4+140+1 全测通过并重启 3090 验证。 | [HANDOVER_v0.137.md](HANDOVER_v0.137.md) |
 | **v0.136** | 2026-12-18 | 工作交接（非发布；仅文档）：B 侧开发暂停等待 A；新增 B1 接口契约与候选表 DDL 草案、待拍板决策简报、A 侧待实现清单、版本说明书；同步远端 `main`（基线 `672b908`）；无代码变更、未打 tag。 | [HANDOVER_v0.136.md](HANDOVER_v0.136.md) |
 | **v0.135** | 2026-12-18 | PR #1–#6 合并：模块 6 证据目录规则服务端化并对齐技能、抽取纯逻辑与共享类型、画像候选确认区独立组件与前端测试、Windows LOCAL_SKILL_DIRS 分隔符修复；Web 115/115、抽取定向 17/17、localSkillDirs 4/4；未打 tag。 | [HANDOVER_v0.135.md](HANDOVER_v0.135.md) |

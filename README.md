@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.137`**（A 侧落地 B1 迁移基座与手填保护底座，解除 B 侧阻塞） · 累计迭代：**137 个版本**（`v0.1` → `v0.137`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.138`**（模块 6 画像候选 B1 落地、A-5 Windows 测试门禁清零、A-6 C1 剩余调用点收口） · 累计迭代：**138 个版本**（`v0.1` → `v0.138`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.138` | 2026-12-18 | 模块 6 画像候选 B1 完整闭环（服务层、六段抽取管线、候选路由、`CaseInfoPanel` 接线、19 项服务端 + 2 项 Web 新测试）；A-5 Windows 测试门禁清零（45 fail → 0 fail，服务端 584/582/0/2）；A-6 C1 剩余 5 个解析调用点显式策略；`pnpm build` exit 0、Web 117/117、MCP 4/4、Python 140/140；3090 重启并校验健康与首页资源 | [HANDOVER_v0.138.md](docs/handover/HANDOVER_v0.138.md) |
 | `v0.137` | 2026-12-18 | A 侧完成 A-1～A-4 解除 B 侧阻塞：落地 B1 编号 SQL 迁移基座（`dbMigrations.ts`、`migrateCli.ts`、`0001_case_profile_candidates.sql`）、`db.ts` 保存保留 `fieldManualEdits`、`PATCH profile` 登记六字段手填变更并书面确认共享写域；561+115+4+140+1 全测通过并重启 3090 | [HANDOVER_v0.137.md](docs/handover/HANDOVER_v0.137.md) |
 | `v0.136` | 2026-12-18 | 工作交接（非发布；仅文档）：B 侧开发暂停等待 A；新增 B1 接口契约与候选表 DDL 草案、待拍板决策简报、A 侧待实现清单、版本说明书；同步远端 `main`；无代码变更、未打 tag | [HANDOVER_v0.136.md](docs/handover/HANDOVER_v0.136.md) |
 | `v0.135` | 2026-12-18 | PR #1–#6 已合并：模块 6 证据目录规则服务端化、抽取纯逻辑与共享类型、画像候选确认区独立组件与前端测试、Windows LOCAL_SKILL_DIRS 分隔符修复；Web 115/115、抽取定向 17/17、localSkillDirs 4/4；未打 tag | [HANDOVER_v0.135.md](docs/handover/HANDOVER_v0.135.md) |
