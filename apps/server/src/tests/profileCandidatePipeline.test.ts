@@ -1,0 +1,242 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { CaseProfileExtraction } from '../caseProfileExtractor.js';
+import { removeTempDir } from './helpers/winCompat.js';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-profile-pipeline-'));
+process.env.CASE_STORAGE_ROOT = root;
+
+const { createNewCase, closeAllCaseWatchers } = await import('../caseManager.js');
+const { closeDb, getCaseRow } = await import('../db.js');
+const { extractCaseProfileFromMaterials } = await import('../caseProfileExtractor.js');
+const {
+  acceptProfileCandidate,
+  listProfileCandidates,
+  rejectProfileCandidate,
+  reopenProfileCandidate,
+  writeProfileFieldManualEdits
+} = await import('../profileCandidates.js');
+
+after(async () => {
+  await closeAllCaseWatchers();
+  closeDb();
+  removeTempDir(root);
+});
+
+function writeMaterial(caseRoot: string, relPath: string, content: string): void {
+  const absPath = path.join(caseRoot, ...relPath.split('/'));
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  fs.writeFileSync(absPath, content, 'utf-8');
+}
+
+function extraction(overrides: Partial<CaseProfileExtraction>): CaseProfileExtraction {
+  return { confidence: 0.9, ...overrides };
+}
+
+test('六段管线：本地材料直写六字段并记录核验引文，响应补齐新字段', async () => {
+  const created = createNewCase({ caseName: '管线直写测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(
+    created.rootPath,
+    '02_我方提交材料/起诉状.txt',
+    '民事起诉状：原告星海科技有限公司，被告远航物流有限公司。案号：（2026）沪0115民初123号。案由：运输合同纠纷。此致上海市浦东新区人民法院。'
+  );
+  const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    caseNumber: '（2026）沪0115民初123号',
+    court: '上海市浦东新区人民法院',
+    causeOfAction: '运输合同纠纷',
+    ourParties: ['星海科技有限公司'],
+    opponentParties: ['远航物流有限公司'],
+    evidence: [
+      { field: 'caseNumber', quote: '（2026）沪0115民初123号' },
+      { field: 'court', quote: '上海市浦东新区人民法院' }
+    ]
+  }));
+  assert.equal(report.sourceDocumentCount, 1);
+  assert.equal(report.diskReadCount, 1);
+  assert.deepEqual(report.updatedFields, ['caseNumber', 'court', 'causeOfAction', 'ourParties', 'opponentParties']);
+  assert.equal(report.profile.caseNumber, '（2026）沪0115民初123号');
+  assert.equal(report.profile.court, '上海市浦东新区人民法院');
+  assert.equal(report.profile.causeOfAction, '运输合同纠纷');
+  assert.deepEqual(report.profile.ourParties.map((party) => party.name), ['星海科技有限公司']);
+  assert.deepEqual(report.profile.opponentParties.map((party) => party.name), ['远航物流有限公司']);
+  assert.deepEqual(report.sources.map((item) => item.field).sort(), ['caseNumber', 'court']);
+  assert.deepEqual(report.candidates, []);
+  assert.deepEqual(report.conflicts, []);
+  assert.deepEqual(report.rejected, []);
+  assert.equal(report.truncated, false);
+  assert.match(report.message, /补充 5 项概况/);
+});
+
+test('低置信度只生成候选不直写，候选附待确认原因', async () => {
+  const created = createNewCase({ caseName: '管线低置信测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '本院系低置信人民法院审理。');
+  const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    court: '低置信人民法院',
+    confidence: 0.4,
+    evidence: [{ field: 'court', quote: '低置信人民法院' }]
+  }));
+  assert.deepEqual(report.updatedFields, []);
+  assert.equal(report.profile.court, '');
+  const courtCandidate = report.candidates.find((item) => item.field === 'court');
+  assert.ok(courtCandidate);
+  assert.equal(courtCandidate.status, 'pending');
+  assert.match(courtCandidate.reason || '', /置信度不足/);
+  assert.equal(courtCandidate.quoteVerified, true);
+  assert.equal(listProfileCandidates(caseId, 'pending').some((item) => item.field === 'court'), true);
+});
+
+test('手填账本锁定字段：不直写，候选保留且采纳命中 409', async () => {
+  const created = createNewCase({ caseName: '管线手填锁定测试案' });
+  const caseId = created.profile.caseId;
+  writeProfileFieldManualEdits(caseId, {
+    court: {
+      value: '手动法院',
+      source: 'manual_edit',
+      decidedAt: '2026-01-01T00:00:00.000Z',
+      decidedBy: 'workbench'
+    }
+  });
+  writeMaterial(created.rootPath, '起诉状.txt', '此致候选人民法院。');
+  const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    court: '候选人民法院',
+    evidence: [{ field: 'court', quote: '候选人民法院' }]
+  }));
+  assert.deepEqual(report.updatedFields, []);
+  assert.equal(getCaseRow(caseId)?.profile.court, '');
+  const candidate = report.candidates.find((item) => item.field === 'court');
+  assert.ok(candidate);
+  assert.match(candidate.reason || '', /手动修改/);
+  const stored = listProfileCandidates(caseId, 'pending').find((item) => item.field === 'court');
+  assert.ok(stored);
+  const result = acceptProfileCandidate(caseId, stored!.id);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.reason, 'manual_conflict');
+});
+
+test('跨材料冲突并列全部候选、不自动选边、不直写', async () => {
+  const created = createNewCase({ caseName: '管线冲突测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '材料A/起诉状.txt', '原告：甲公司。此致甲市第一人民法院。');
+  writeMaterial(created.rootPath, '材料B/答辩状.txt', '答辩人：乙公司。此致甲市第二人民法院。');
+  const report = await extractCaseProfileFromMaterials(caseId, async ({ materials }) => {
+    const first = materials.includes('第一');
+    return extraction({
+      court: first ? '甲市第一人民法院' : '甲市第二人民法院',
+      evidence: [{ field: 'court', quote: first ? '甲市第一人民法院' : '甲市第二人民法院' }]
+    });
+  });
+  assert.deepEqual(report.updatedFields, []);
+  assert.equal(report.profile.court, '');
+  assert.equal(report.conflicts.length, 1);
+  assert.equal(report.conflicts[0].field, 'court');
+  assert.equal(report.conflicts[0].resolution, 'pending_manual');
+  assert.equal(report.conflicts[0].candidates.length, 2);
+  const storedCourt = report.candidates.filter((item) => item.field === 'court');
+  assert.equal(storedCourt.length, 2);
+  for (const candidate of storedCourt) assert.match(candidate.reason || '', /不一致/);
+  const ids = new Set(storedCourt.map((item) => item.id));
+  for (const candidate of report.conflicts[0].candidates) assert.ok(ids.has(candidate.id), '冲突候选 id 应映射为落库 id');
+});
+
+test('引文未逐字命中：进入 rejected、阻挡直写、候选不存引文', async () => {
+  const created = createNewCase({ caseName: '管线引文测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '此致核验人民法院。');
+  const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    court: '核验人民法院',
+    evidence: [{ field: 'court', quote: '并不存在的引文内容' }]
+  }));
+  assert.deepEqual(report.updatedFields, []);
+  assert.equal(report.profile.court, '');
+  assert.equal(report.rejected.length, 1);
+  assert.equal(report.rejected[0].field, 'court');
+  assert.match(report.rejected[0].reason, /未在|未.*命中/);
+  const candidate = report.candidates.find((item) => item.field === 'court');
+  assert.ok(candidate);
+  assert.equal(candidate.quote, '');
+  assert.equal(candidate.quoteVerified, false);
+  assert.match(candidate.reason || '', /引文未逐字命中/);
+});
+
+test('当事人角色按 ourPosition 归类，代称进 rejected', async () => {
+  const created = createNewCase({ caseName: '管线角色测试案', ourPosition: 'plaintiff' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '原告：上述被告。被告：星海科技有限公司。');
+  const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    ourParties: ['上述被告'],
+    opponentParties: ['星海科技有限公司'],
+    partyRoles: { 星海科技有限公司: '原告' }
+  }));
+  assert.ok(report.updatedFields.includes('ourParties'));
+  assert.deepEqual(report.profile.ourParties.map((party) => party.name), ['星海科技有限公司']);
+  assert.deepEqual(report.rejected.map((item) => item.value), ['上述被告']);
+  assert.match(report.rejected[0].reason, /代称/);
+});
+
+test('驳回沉淀抑制重新抽取，恢复后可重新成为候选或直写', async () => {
+  const created = createNewCase({ caseName: '管线驳回恢复测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '此致候选人民法院。');
+  const first = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+    court: '候选人民法院',
+    confidence: 0.4
+  }));
+  const candidate = first.candidates.find((item) => item.field === 'court');
+  assert.ok(candidate);
+  assert.equal(rejectProfileCandidate(caseId, candidate!.id)?.status, 'rejected');
+
+  const second = await extractCaseProfileFromMaterials(caseId, async () => extraction({ court: '候选人民法院' }));
+  assert.deepEqual(second.updatedFields, []);
+  assert.equal(second.candidates.some((item) => item.field === 'court'), false, '驳回值在重新抽取时被抑制');
+  assert.equal(getCaseRow(caseId)?.profile.court, '');
+
+  assert.equal(reopenProfileCandidate(caseId, candidate!.id)?.status, 'pending');
+  const third = await extractCaseProfileFromMaterials(caseId, async () => extraction({ court: '候选人民法院' }));
+  assert.ok(third.updatedFields.includes('court'));
+  assert.equal(third.profile.court, '候选人民法院');
+});
+
+test('案号聚类可在模型未给出案号时生成候选并直写；非诉/常法不抽案号', async () => {
+  const created = createNewCase({ caseName: '管线聚类测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '本案案号：（2026）沪0115民初123号。此致上海市浦东新区人民法院。');
+  const clusterReport = await extractCaseProfileFromMaterials(caseId, async () => extraction({}));
+  assert.ok(clusterReport.updatedFields.includes('caseNumber'));
+  assert.equal(clusterReport.profile.caseNumber, '(2026)沪0115民初123号');
+
+  const retainer = createNewCase({ caseName: '常年顾问测试案', businessCategory: 'retainer' });
+  writeMaterial(retainer.rootPath, '合同.txt', '合同编号：（2026）沪0115民初123号。甲方：星海科技有限公司。');
+  const retainerReport = await extractCaseProfileFromMaterials(retainer.profile.caseId, async () => extraction({
+    caseNumber: '（2026）沪0115民初123号'
+  }));
+  assert.equal(retainerReport.updatedFields.includes('caseNumber'), false);
+  assert.equal(retainerReport.profile.caseNumber, '');
+  assert.equal(retainerReport.candidates.some((item) => item.field === 'caseNumber'), false);
+});
+
+test('本地抽取链路不发起任何外部网络请求（C1 零外呼守卫）', async () => {
+  const created = createNewCase({ caseName: '管线零外呼测试案' });
+  const caseId = created.profile.caseId;
+  writeMaterial(created.rootPath, '起诉状.txt', '此致零外呼人民法院。');
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error('抽取链路不应发起外部请求');
+  };
+  try {
+    const report = await extractCaseProfileFromMaterials(caseId, async () => extraction({
+      court: '零外呼人民法院',
+      evidence: [{ field: 'court', quote: '零外呼人民法院' }]
+    }));
+    assert.equal(report.profile.court, '零外呼人民法院');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(calls, 0);
+});

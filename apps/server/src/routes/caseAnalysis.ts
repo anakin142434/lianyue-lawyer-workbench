@@ -6,6 +6,19 @@ import { getCaseOcrStatus, runCaseIncrementalOcr } from '../caseOcrService.js';
 import { generateEvidenceListDocx, type EvidenceListEntry } from '../docxExporter.js';
 import { OUR_EVIDENCE_FOLDER, buildEvidenceListEntries, normalizeEvidenceListEntries } from '../evidenceListRules.js';
 import { extractCaseProfileFromMaterials } from '../caseProfileExtractor.js';
+import { syncLedgerFiles } from '../ledgerService.js';
+import type { ProfileCandidate, ProfileConflict } from '@litigation/shared';
+import {
+  acceptProfileCandidate,
+  getProfileCandidate,
+  listProfileCandidates,
+  normalizeCandidateValue,
+  rejectProfileCandidate,
+  reopenProfileCandidate,
+  toProfileCandidateView,
+  upsertProfileCandidates,
+  type ProfileCandidateInput
+} from '../profileCandidates.js';
 import {
   handleCriminalReviewCancel,
   handleCriminalReviewAbandon,
@@ -19,9 +32,125 @@ import {
 /** 模块 6：案卷梳理（案卷画像抽取、PRO 4000 增量 OCR、证据清单导出与刑事阅卷）。 */
 export function registerCaseAnalysisRoutes(app: FastifyInstance): void {
   app.post<{ Params: { caseId: string } }>('/api/cases/:caseId/extract-profile', async (req, reply) => {
-    if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
-    return extractCaseProfileFromMaterials(req.params.caseId);
+    const caseId = req.params.caseId;
+    if (!getCaseRow(caseId)) return reply.code(404).send({ error: '案件不存在' });
+    try {
+      const report = await extractCaseProfileFromMaterials(caseId);
+      // 防御旧抽取器只返回内存候选：补一次幂等落库，并把冲突里的候选 id 映射成落库 id。
+      const mappedById = new Map<string, ProfileCandidate>();
+      const pendingInsert: ProfileCandidate[] = [];
+      for (const candidate of report.candidates || []) {
+        const existing = getProfileCandidate(caseId, candidate.id);
+        if (existing) mappedById.set(candidate.id, toProfileCandidateView(existing));
+        else pendingInsert.push(candidate);
+      }
+      if (pendingInsert.length) {
+        const inputs: ProfileCandidateInput[] = pendingInsert.map((candidate) => {
+          const raw = candidate as ProfileCandidate & { docId?: unknown; sourceKind?: unknown; locatorType?: unknown };
+          return {
+            field: candidate.field,
+            value: candidate.value,
+            docId: typeof raw.docId === 'string' ? raw.docId : '',
+            page: candidate.page,
+            locatorType: typeof raw.locatorType === 'string' ? raw.locatorType : 'physical_page',
+            quote: candidate.quote,
+            sourceKind: typeof raw.sourceKind === 'string' ? raw.sourceKind : '',
+            confidence: candidate.confidence,
+            note: candidate.reason,
+            source: candidate.source
+          };
+        });
+        const storedRows = upsertProfileCandidates(caseId, inputs);
+        pendingInsert.forEach((candidate, index) => {
+          const stored = storedRows[index];
+          if (stored) mappedById.set(candidate.id, toProfileCandidateView(stored));
+        });
+      }
+      const candidatesById = new Map<string, ProfileCandidate>();
+      for (const view of mappedById.values()) candidatesById.set(view.id, view);
+      const candidates = [...candidatesById.values()];
+      const resolveCandidate = (candidate: ProfileCandidate): ProfileCandidate => {
+        const mapped = mappedById.get(candidate.id);
+        if (mapped) return mapped;
+        const stored = getProfileCandidate(caseId, candidate.id);
+        if (stored) return toProfileCandidateView(stored);
+        const match = candidates.find(
+          (view) => view.field === candidate.field && normalizeCandidateValue(view.value) === normalizeCandidateValue(candidate.value)
+        );
+        return match || candidate;
+      };
+      const conflicts: ProfileConflict[] = (report.conflicts || []).map((conflict) => ({
+        ...conflict,
+        candidates: conflict.candidates.map(resolveCandidate)
+      }));
+      return { ...report, candidates, conflicts };
+    } catch (error) {
+      return reply.code(500).send({ error: `候选抽取或落库失败：${error instanceof Error ? error.message : String(error)}` });
+    }
   });
+
+  app.get<{ Params: { caseId: string }; Querystring: { status?: string } }>('/api/cases/:caseId/profile-candidates', async (req, reply) => {
+    if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
+    const candidates = listProfileCandidates(req.params.caseId, req.query.status ?? null).map(toProfileCandidateView);
+    return { caseId: req.params.caseId, candidates };
+  });
+
+  app.post<{ Params: { caseId: string; id: string }; Body: { overwriteManual?: unknown; decidedBy?: unknown } }>(
+    '/api/cases/:caseId/profile-candidates/:id/accept',
+    async (req, reply) => {
+      if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
+      const body = (req.body || {}) as Record<string, unknown>;
+      try {
+        const result = acceptProfileCandidate(req.params.caseId, req.params.id, {
+          overwriteManual: body.overwriteManual === true,
+          decidedBy: typeof body.decidedBy === 'string' ? body.decidedBy : undefined
+        });
+        if (!result.ok) {
+          if (result.reason === 'manual_conflict') {
+            return reply.code(409).send({
+              code: 'PROFILE_FIELD_MANUALLY_EDITED',
+              error: result.message,
+              field: result.field,
+              candidate: result.candidate ? toProfileCandidateView(result.candidate) : undefined
+            });
+          }
+          return reply.code(404).send({ error: result.message });
+        }
+        syncLedgerFiles();
+        return {
+          ok: true,
+          candidate: toProfileCandidateView(result.candidate),
+          profile: result.profile,
+          manualOverride: result.manualOverride
+        };
+      } catch (error) {
+        return reply.code(500).send({ error: `采纳候选失败：${error instanceof Error ? error.message : String(error)}` });
+      }
+    }
+  );
+
+  app.post<{ Params: { caseId: string; id: string }; Body: { decidedBy?: unknown } }>(
+    '/api/cases/:caseId/profile-candidates/:id/reject',
+    async (req, reply) => {
+      if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
+      const body = (req.body || {}) as Record<string, unknown>;
+      const updated = rejectProfileCandidate(req.params.caseId, req.params.id, {
+        decidedBy: typeof body.decidedBy === 'string' ? body.decidedBy : undefined
+      });
+      if (!updated) return reply.code(404).send({ error: '候选不存在或不属于该案件' });
+      return { ok: true, candidate: toProfileCandidateView(updated) };
+    }
+  );
+
+  app.post<{ Params: { caseId: string; id: string } }>(
+    '/api/cases/:caseId/profile-candidates/:id/reopen',
+    async (req, reply) => {
+      if (!getCaseRow(req.params.caseId)) return reply.code(404).send({ error: '案件不存在' });
+      const updated = reopenProfileCandidate(req.params.caseId, req.params.id);
+      if (!updated) return reply.code(404).send({ error: '候选不存在或不属于该案件' });
+      return { ok: true, candidate: toProfileCandidateView(updated) };
+    }
+  );
 
 
   // Incremental PDF -> Markdown via Pro 4000 MinerU OCR (strictly queued & logged)
