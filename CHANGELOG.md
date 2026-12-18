@@ -6,6 +6,15 @@
 
 ---
 
+## v0.136（2026-12-18）— 工作交接：B 侧暂停、B1 接口契约/决策简报/A 侧待实现清单与远端同步
+
+- **性质**：工作交接（非发布）；本轮仅文档与协作状态，无生产代码、测试代码、配置、数据库或构建产物变更；未打 tag、未建 Release。
+- **B 侧暂停**：用户决定 B 侧开发暂停，等待 A 侧完成 B1 迁移基座、`db.ts` 保留 `fieldManualEdits`、`PATCH profile` 手填登记与共享 seam 确认（A-1～A-4）后再恢复模块 6 画像候选；A-5/A-6 为 A 侧门禁收尾。
+- **新增文档**：`docs/handover/b-side-v0.135/` 下 B1 接口契约与评审清单、`case_profile_candidates.draft.sql`、待拍板决策简报（D-D3/D-D4/D-D6/P0-5、`@oai/artifact-tool` 许可发现与不内置建议、tag/Release 建议）、A 侧待实现清单；新增 `HANDOVER_v0.136.md`、`REMAINING_WORK_v0.136.md`、`VERSION_NOTES_v0.136.md`。
+- **远端同步**：前置提交 `b675c31`、`672b908` 已推送到 `origin/main`；直连 GitHub 超时，经本机代理 `127.0.0.1:7890` 推送成功；远端无 B1 分支/未关闭 PR。
+- **验证**：本轮未重跑构建/测试；沿用基线 `pnpm build` exit 0、Web 115/115、服务端 572/525 pass/45 fail/2 skipped、抽取定向 17/17、LOCAL_SKILL_DIRS 4/4、Python 生成器 140 tests OK；新增文档 UTF-8 与链接检查通过。
+- **交接**：详见 [v0.136 交接](docs/handover/HANDOVER_v0.136.md)、[后续待办](docs/handover/REMAINING_WORK_v0.136.md)、[版本说明书](docs/handover/VERSION_NOTES_v0.136.md)、[A 侧待实现清单](docs/handover/b-side-v0.135/A_SIDE_TODO_v0.135.md)。
+
 ## v0.135（2026-12-18）— 模块 6 证据规则/抽取纯逻辑/候选确认 UI 与 Windows LOCAL_SKILL_DIRS 修复
 
 - **GitHub**：PR #1（v0.131）、PR #2（v0.132–v0.134）、PR #3（证据目录规则）、PR #4（抽取纯逻辑）、PR #5（画像候选 UI）、PR #6（LOCAL_SKILL_DIRS）均已合并到 `main`；未打 tag。
