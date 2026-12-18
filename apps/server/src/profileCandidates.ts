@@ -1,0 +1,487 @@
+import crypto from 'node:crypto';
+import {
+  PROFILE_EXTRACTION_FIELDS,
+  PROFILE_FIELD_LABELS,
+  type CaseProfile,
+  type PartyInfo,
+  type ProfileCandidate,
+  type ProfileCandidateStatus,
+  type ProfileExtractionField
+} from '@litigation/shared';
+import { getCaseRow, getDb, withDocumentTransaction } from './db.js';
+import { updateCaseProfile } from './caseManager.js';
+import {
+  readProfileFieldManualEdits,
+  recordManualProfileEditsIfChanged,
+  writeProfileFieldManualEdits,
+  type ProfileFieldManualEdit,
+  type ProfileFieldManualEdits
+} from './profileManualEdits.js';
+
+export type { ProfileFieldManualEdit, ProfileFieldManualEdits };
+export { readProfileFieldManualEdits, recordManualProfileEditsIfChanged, writeProfileFieldManualEdits };
+
+/** 落库状态：共享层的 confirmed 与 accepted 同义（查询参数两种写法都接受）。 */
+export type StoredCandidateStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface ProfileCandidateInput {
+  field: ProfileExtractionField | string;
+  value: string;
+  docId?: string;
+  page?: number;
+  locatorType?: string;
+  quote?: string;
+  sourceKind?: string;
+  confidence?: number;
+  note?: string;
+  reason?: string;
+  source?: string;
+}
+
+export interface StoredProfileCandidate {
+  id: string;
+  caseId: string;
+  field: ProfileExtractionField;
+  value: string;
+  docId: string;
+  pageNumber: number;
+  locatorType: string;
+  quote: string;
+  sourceKind: string;
+  confidence: number;
+  status: StoredCandidateStatus;
+  note?: string;
+  dedupeKey: string;
+  source: string;
+  createdAt: string;
+  decidedAt?: string;
+  decidedBy?: string;
+}
+
+export type StoredProfileCandidateView = ProfileCandidate & {
+  docId: string;
+  dedupeKey: string;
+  sourceKind: string;
+  locatorType: string;
+  createdAt: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  storedStatus: StoredCandidateStatus;
+};
+
+export type AcceptProfileCandidateResult =
+  | {
+      ok: true;
+      candidate: StoredProfileCandidate;
+      profile: CaseProfile | null;
+      manualOverride: boolean;
+    }
+  | {
+      ok: false;
+      reason: 'not_found' | 'manual_conflict';
+      message: string;
+      field?: ProfileExtractionField;
+      candidate?: StoredProfileCandidate;
+    };
+
+const PARTY_FIELDS = new Set<ProfileExtractionField>(['ourParties', 'opponentParties', 'thirdParties']);
+const MAX_VALUE_CHARS = 240;
+const MAX_PARTY_VALUE_CHARS = 80;
+const MANUAL_CONFLICT_MESSAGE = '该字段已被手动修改，确认覆盖后才能采纳候选';
+
+export function isProfileExtractionField(value: unknown): value is ProfileExtractionField {
+  return typeof value === 'string' && (PROFILE_EXTRACTION_FIELDS as readonly string[]).includes(value);
+}
+
+/** 候选取值归一：NFKC + 去空白 + 小写，只用于去重/冲突/驳回比对，不回写展示值。 */
+export function normalizeCandidateValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .normalize('NFKC')
+    .replace(/[\s\u3000]+/g, '')
+    .toLowerCase();
+}
+
+function cleanText(value: unknown, maxLength: number): string {
+  return typeof value === 'string'
+    ? value.replace(/[\x00-\x1F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength)
+    : '';
+}
+
+function cleanConfidence(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(1, Math.max(0, num));
+}
+
+function cleanPage(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.trunc(num));
+}
+
+export function computeProfileCandidateDedupeKey(input: {
+  field: ProfileExtractionField;
+  value: string;
+  docId?: string;
+  page?: number;
+  sourceKind?: string;
+}): string {
+  const payload = [
+    input.field,
+    normalizeCandidateValue(input.value),
+    input.docId ?? '',
+    String(cleanPage(input.page)),
+    input.sourceKind ?? ''
+  ].join('|');
+  return crypto.createHash('sha1').update(payload, 'utf8').digest('hex');
+}
+
+interface CandidateRow {
+  id: string;
+  case_id: string;
+  field: string;
+  value: string;
+  doc_id: string;
+  page_number: number;
+  locator_type: string;
+  quote: string;
+  source_kind: string;
+  confidence: number;
+  status: string;
+  note: string | null;
+  dedupe_key: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  source: string;
+}
+
+function mapCandidateRow(row: CandidateRow): StoredProfileCandidate {
+  const status: StoredCandidateStatus = row.status === 'accepted' || row.status === 'rejected' ? row.status : 'pending';
+  const candidate: StoredProfileCandidate = {
+    id: String(row.id),
+    caseId: String(row.case_id),
+    field: row.field as ProfileExtractionField,
+    value: String(row.value ?? ''),
+    docId: String(row.doc_id ?? ''),
+    pageNumber: Number(row.page_number) || 0,
+    locatorType: String(row.locator_type ?? ''),
+    quote: String(row.quote ?? ''),
+    sourceKind: String(row.source_kind ?? ''),
+    confidence: Number(row.confidence) || 0,
+    status,
+    dedupeKey: String(row.dedupe_key),
+    source: String(row.source ?? ''),
+    createdAt: String(row.created_at)
+  };
+  if (row.note) candidate.note = String(row.note);
+  if (row.decided_at) candidate.decidedAt = String(row.decided_at);
+  if (row.decided_by) candidate.decidedBy = String(row.decided_by);
+  return candidate;
+}
+
+function resolveDocId(caseId: string, docId: string, source: string): string {
+  if (docId) return docId;
+  if (!source) return '';
+  const row = getDb().prepare(
+    `SELECT id FROM documents
+      WHERE case_id = ? AND (rel_path = ? OR file_name = ? OR original_file_name = ?)
+      ORDER BY updated_at DESC, id LIMIT 1`
+  ).get(caseId, source, source, source) as { id?: string } | undefined;
+  return row?.id ? String(row.id) : '';
+}
+
+function caseExists(caseId: string): boolean {
+  return Boolean(getDb().prepare('SELECT 1 AS ok FROM cases WHERE id = ?').get(caseId));
+}
+
+export function upsertProfileCandidates(
+  caseId: string,
+  items: ReadonlyArray<ProfileCandidateInput>
+): StoredProfileCandidate[] {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  if (!caseExists(caseId)) throw new Error('案件不存在');
+  const stored: StoredProfileCandidate[] = [];
+  return withDocumentTransaction(() => {
+    const db = getDb();
+    const insert = db.prepare(
+      `INSERT INTO case_profile_candidates
+        (id, case_id, field, value, doc_id, page_number, locator_type, quote, source_kind, confidence, status, note, dedupe_key, created_at, decided_at, decided_by, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, NULL, NULL, ?)
+       ON CONFLICT(case_id, dedupe_key) DO UPDATE SET
+         value = excluded.value,
+         quote = excluded.quote,
+         confidence = excluded.confidence,
+         doc_id = CASE WHEN case_profile_candidates.doc_id = '' THEN excluded.doc_id ELSE case_profile_candidates.doc_id END,
+         page_number = CASE WHEN case_profile_candidates.page_number = 0 THEN excluded.page_number ELSE case_profile_candidates.page_number END,
+         locator_type = CASE WHEN case_profile_candidates.locator_type = '' THEN excluded.locator_type ELSE case_profile_candidates.locator_type END,
+         source_kind = CASE WHEN case_profile_candidates.source_kind = '' THEN excluded.source_kind ELSE case_profile_candidates.source_kind END,
+         source = CASE WHEN case_profile_candidates.source = '' THEN excluded.source ELSE case_profile_candidates.source END,
+         note = COALESCE(excluded.note, case_profile_candidates.note)`
+    );
+    const select = db.prepare('SELECT * FROM case_profile_candidates WHERE case_id = ? AND dedupe_key = ?');
+    for (const raw of list) {
+      if (!raw || !isProfileExtractionField(raw.field)) continue;
+      const field = raw.field;
+      const value = cleanText(raw.value, PARTY_FIELDS.has(field) ? MAX_PARTY_VALUE_CHARS : MAX_VALUE_CHARS);
+      if (!value) continue;
+      const source = cleanText(raw.source, 400);
+      const docId = resolveDocId(caseId, cleanText(raw.docId, 200), source);
+      const page = cleanPage(raw.page);
+      const locatorType = cleanText(raw.locatorType, 40) || 'physical_page';
+      const sourceKind = cleanText(raw.sourceKind, 60);
+      const confidence = cleanConfidence(raw.confidence);
+      // 不变量：引文未逐字命中就没有可信引文，落库为 confidence=0 且 quote 空串。
+      const quote = confidence > 0 ? cleanText(raw.quote, 400) : '';
+      const noteText = cleanText(raw.note ?? raw.reason ?? '', 300);
+      const note = noteText || null;
+      const dedupeKey = computeProfileCandidateDedupeKey({ field, value, docId, page, sourceKind });
+      const now = new Date().toISOString();
+      insert.run(
+        `cand_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`,
+        caseId,
+        field,
+        value,
+        docId,
+        page,
+        locatorType,
+        quote,
+        sourceKind,
+        confidence,
+        note,
+        dedupeKey,
+        now,
+        source
+      );
+      const row = select.get(caseId, dedupeKey) as CandidateRow | undefined;
+      if (row) stored.push(mapCandidateRow(row));
+    }
+    return stored;
+  });
+}
+
+function normalizeStatusFilter(status?: string | null): StoredCandidateStatus | null {
+  const value = String(status ?? '').trim();
+  if (value === 'pending') return 'pending';
+  if (value === 'accepted' || value === 'confirmed') return 'accepted';
+  if (value === 'rejected') return 'rejected';
+  return null;
+}
+
+export function listProfileCandidates(caseId: string, status?: string | null): StoredProfileCandidate[] {
+  const db = getDb();
+  const filter = normalizeStatusFilter(status);
+  const rows = (filter
+    ? db.prepare('SELECT * FROM case_profile_candidates WHERE case_id = ? AND status = ? ORDER BY created_at ASC, rowid ASC').all(caseId, filter)
+    : db.prepare('SELECT * FROM case_profile_candidates WHERE case_id = ? ORDER BY created_at ASC, rowid ASC').all(caseId)) as unknown as CandidateRow[];
+  const fieldOrder = new Map<ProfileExtractionField, number>(
+    PROFILE_EXTRACTION_FIELDS.map((field, index) => [field, index])
+  );
+  return rows
+    .map((row, index) => ({ candidate: mapCandidateRow(row), index }))
+    .sort((left, right) =>
+      (fieldOrder.get(left.candidate.field) ?? 99) - (fieldOrder.get(right.candidate.field) ?? 99) ||
+      right.candidate.confidence - left.candidate.confidence ||
+      left.candidate.createdAt.localeCompare(right.candidate.createdAt) ||
+      left.index - right.index
+    )
+    .map((item) => item.candidate);
+}
+
+export function getProfileCandidate(caseId: string, candidateIdValue: string): StoredProfileCandidate | null {
+  const row = getDb().prepare('SELECT * FROM case_profile_candidates WHERE case_id = ? AND id = ?').get(caseId, candidateIdValue) as CandidateRow | undefined;
+  return row ? mapCandidateRow(row) : null;
+}
+
+export function toProfileCandidateView(candidate: StoredProfileCandidate): StoredProfileCandidateView {
+  const status: ProfileCandidateStatus = candidate.status === 'accepted'
+    ? 'confirmed'
+    : candidate.status === 'rejected'
+      ? 'rejected'
+      : 'pending';
+  // 视图由不变量回推：表不存 quoteVerified，confidence>0 且 quote 非空才视为已核验引文。
+  const quoteVerified = candidate.confidence > 0 && candidate.quote.trim() !== '';
+  return {
+    id: candidate.id,
+    field: candidate.field,
+    value: candidate.value,
+    status,
+    confidence: candidate.confidence,
+    quote: candidate.quote,
+    quoteVerified,
+    page: candidate.pageNumber,
+    source: candidate.source,
+    reason: candidate.note,
+    updatedAt: candidate.decidedAt || candidate.createdAt,
+    docId: candidate.docId,
+    dedupeKey: candidate.dedupeKey,
+    sourceKind: candidate.sourceKind,
+    locatorType: candidate.locatorType,
+    createdAt: candidate.createdAt,
+    decidedAt: candidate.decidedAt,
+    decidedBy: candidate.decidedBy,
+    storedStatus: candidate.status
+  };
+}
+
+export function recordManualProfileEdits(
+  caseId: string,
+  patch: Partial<CaseProfile>,
+  options?: { decidedBy?: string }
+): ProfileFieldManualEdits {
+  const row = getCaseRow(caseId);
+  if (!row) return {};
+  const after: CaseProfile = { ...row.profile, ...patch, caseId };
+  recordManualProfileEditsIfChanged(caseId, row.profile, after, options);
+  return readProfileFieldManualEdits(caseId);
+}
+
+function splitPartyNames(value: string): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const part of value.split(/[、,，]/)) {
+    const name = cleanText(part, MAX_PARTY_VALUE_CHARS);
+    if (!name) continue;
+    const key = normalizeCandidateValue(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+function buildAcceptProfilePatch(
+  profile: CaseProfile,
+  candidate: StoredProfileCandidate
+): Partial<CaseProfile> {
+  if (PARTY_FIELDS.has(candidate.field)) {
+    const field = candidate.field as 'ourParties' | 'opponentParties' | 'thirdParties';
+    const existing: PartyInfo[] = Array.isArray(profile[field]) ? profile[field] : [];
+    const seen = new Set(existing.map((party) => normalizeCandidateValue(party?.name)));
+    const next = [...existing];
+    for (const name of splitPartyNames(candidate.value)) {
+      const key = normalizeCandidateValue(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      next.push({ name, aliases: [] });
+    }
+    return { [field]: next } as Partial<CaseProfile>;
+  }
+  return { [candidate.field]: candidate.value } as Partial<CaseProfile>;
+}
+
+export function acceptProfileCandidate(
+  caseId: string,
+  candidateIdValue: string,
+  options?: { overwriteManual?: boolean; decidedBy?: string }
+): AcceptProfileCandidateResult {
+  const row = getCaseRow(caseId);
+  if (!row) return { ok: false, reason: 'not_found', message: '案件不存在' };
+  const candidate = getProfileCandidate(caseId, candidateIdValue);
+  if (!candidate) return { ok: false, reason: 'not_found', message: '候选不存在或不属于该案件' };
+  if (candidate.status === 'accepted') {
+    return { ok: true, candidate, profile: row.profile, manualOverride: false };
+  }
+  const manualEdits = readProfileFieldManualEdits(caseId);
+  const hasManualEdit = Boolean(manualEdits[candidate.field]);
+  if (hasManualEdit && options?.overwriteManual !== true) {
+    return {
+      ok: false,
+      reason: 'manual_conflict',
+      message: MANUAL_CONFLICT_MESSAGE,
+      field: candidate.field,
+      candidate
+    };
+  }
+  const manualOverride = hasManualEdit && options?.overwriteManual === true;
+  const decidedBy = options?.decidedBy?.trim() || 'workbench';
+  return withDocumentTransaction(() => {
+    const db = getDb();
+    const decidedAt = new Date().toISOString();
+    db.prepare(
+      `UPDATE case_profile_candidates SET status = 'accepted', decided_at = ?, decided_by = ? WHERE case_id = ? AND id = ?`
+    ).run(decidedAt, decidedBy, caseId, candidateIdValue);
+    const patch = buildAcceptProfilePatch(row.profile, candidate);
+    const updated = updateCaseProfile(caseId, patch);
+    if (!updated) throw new Error('案件概况保存失败');
+    const currentEdits = readProfileFieldManualEdits(caseId);
+    const nextEdit: ProfileFieldManualEdit = PARTY_FIELDS.has(candidate.field)
+      ? {
+          value: updated[candidate.field as 'ourParties' | 'opponentParties' | 'thirdParties']
+            .map((party) => party.name)
+            .join('、'),
+          values: updated[candidate.field as 'ourParties' | 'opponentParties' | 'thirdParties']
+            .map((party) => party.name),
+          source: 'candidate_accept',
+          candidateId: candidateIdValue,
+          decidedAt,
+          decidedBy
+        }
+      : {
+          value: String(updated[candidate.field as 'caseNumber' | 'court' | 'causeOfAction'] ?? ''),
+          source: 'candidate_accept',
+          candidateId: candidateIdValue,
+          decidedAt,
+          decidedBy
+        };
+    writeProfileFieldManualEdits(caseId, { ...currentEdits, [candidate.field]: nextEdit });
+    const finalCandidate = getProfileCandidate(caseId, candidateIdValue) ?? {
+      ...candidate,
+      status: 'accepted' as StoredCandidateStatus,
+      decidedAt,
+      decidedBy
+    };
+    return {
+      ok: true as const,
+      candidate: finalCandidate,
+      profile: updated,
+      manualOverride
+    };
+  });
+}
+
+export function rejectProfileCandidate(
+  caseId: string,
+  candidateIdValue: string,
+  options?: { decidedBy?: string }
+): StoredProfileCandidate | null {
+  const candidate = getProfileCandidate(caseId, candidateIdValue);
+  if (!candidate) return null;
+  if (candidate.status === 'rejected') return candidate;
+  const decidedAt = new Date().toISOString();
+  const decidedBy = options?.decidedBy?.trim() || 'workbench';
+  getDb().prepare(
+    `UPDATE case_profile_candidates SET status = 'rejected', decided_at = ?, decided_by = ? WHERE case_id = ? AND id = ?`
+  ).run(decidedAt, decidedBy, caseId, candidateIdValue);
+  return getProfileCandidate(caseId, candidateIdValue);
+}
+
+export function reopenProfileCandidate(
+  caseId: string,
+  candidateIdValue: string
+): StoredProfileCandidate | null {
+  const candidate = getProfileCandidate(caseId, candidateIdValue);
+  if (!candidate) return null;
+  if (candidate.status !== 'rejected') return candidate;
+  getDb().prepare(
+    `UPDATE case_profile_candidates SET status = 'pending', decided_at = NULL, decided_by = NULL WHERE case_id = ? AND id = ?`
+  ).run(caseId, candidateIdValue);
+  return getProfileCandidate(caseId, candidateIdValue);
+}
+
+export function listRejectedCandidateValues(caseId: string): Array<{ field: string; value: string }> {
+  const rows = getDb().prepare(
+    `SELECT field, value FROM case_profile_candidates WHERE case_id = ? AND status = 'rejected' ORDER BY created_at ASC, id ASC`
+  ).all(caseId) as Array<{ field: string; value: string }>;
+  const seen = new Set<string>();
+  const values: Array<{ field: string; value: string }> = [];
+  for (const row of rows) {
+    const key = `${row.field}|${normalizeCandidateValue(row.value)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    values.push({ field: String(row.field), value: String(row.value) });
+  }
+  return values;
+}
