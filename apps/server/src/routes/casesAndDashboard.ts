@@ -68,6 +68,7 @@ import {
   restoreDismissal
 } from '../caseDismissalService.js';
 import { syncLedgerFiles } from '../ledgerService.js';
+import { recordManualProfileEditsIfChanged } from '../profileManualEdits.js';
 import { AgentApprovalError, withAgentApproval } from '../agentApprovals.js';
 import {
   completeDeadlineWithNext,
@@ -247,8 +248,17 @@ export function registerCasesAndDashboardRoutes(app: FastifyInstance): void {
         return reply.code(400).send({ error: '请填写有效的结案日期' });
       }
     }
+    const before = getCaseRow(req.params.caseId);
+    if (!before) return reply.code(404).send({ error: '案件不存在' });
     const updated = updateCaseProfile(req.params.caseId, patch);
     if (!updated) return reply.code(404).send({ error: '案件不存在' });
+    try {
+      recordManualProfileEditsIfChanged(req.params.caseId, before.profile, updated);
+    } catch (error) {
+      console.warn(
+        `[profile] 手填字段登记失败（不阻断资料保存）：${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     syncLedgerFiles();
     return { profile: updated };
   });

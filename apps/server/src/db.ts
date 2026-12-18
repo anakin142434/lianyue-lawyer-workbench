@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
@@ -17,6 +18,7 @@ import { INBOX_FOLDER_PATH } from '@litigation/shared';
 import { ensureStorageRoot, runtimeConfig } from './config.js';
 import { attorneyFromProfileJson, readConfirmedAttorney } from './caseAttorney.js';
 import { normalizeWorkStatus, resolveStoredCaseProfile } from './caseSummary.js';
+import { runDbMigrations } from './dbMigrations.js';
 
 let dbInstance: DatabaseSync | null = null;
 
@@ -24,6 +26,7 @@ export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
   ensureStorageRoot();
   const dbPath = path.join(runtimeConfig.caseStorageRoot, '.litigation-harness.db');
+  const dbExistedBeforeOpen = fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA busy_timeout = 5000;');
@@ -378,6 +381,17 @@ export function getDb(): DatabaseSync {
     db.exec('ALTER TABLE chat_session_revisions ADD COLUMN todos_logs_revision INTEGER NOT NULL DEFAULT 0');
   }
 
+  // v0.137（B1）：执行编号 SQL 增量迁移（空库自动建表，已有库有待迁移项时先 VACUUM INTO 备份）
+  try {
+    runDbMigrations(db, {
+      dbPath,
+      backupBeforeMigrate: dbExistedBeforeOpen
+    });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
   dbInstance = db;
   return db;
 }
@@ -506,11 +520,35 @@ export function getCaseRow(caseId: string): { rootPath: string; profile: CasePro
   };
 }
 
+function serializeProfileJson(db: DatabaseSync, profile: CaseProfile, isNew: boolean): string {
+  if (!isNew) {
+    try {
+      const row = db.prepare('SELECT profile_json FROM cases WHERE id = ?').get(profile.caseId) as
+        | { profile_json?: string }
+        | undefined;
+      if (row?.profile_json) {
+        const parsed = JSON.parse(row.profile_json) as { fieldManualEdits?: unknown };
+        if (
+          parsed?.fieldManualEdits &&
+          typeof parsed.fieldManualEdits === 'object' &&
+          !Array.isArray(parsed.fieldManualEdits)
+        ) {
+          return JSON.stringify({ ...profile, fieldManualEdits: parsed.fieldManualEdits });
+        }
+      }
+    } catch {
+      // 旧库存在损坏 JSON 时不阻塞资料保存
+    }
+  }
+  return JSON.stringify(profile);
+}
+
 export function saveCaseRow(profile: CaseProfile, rootPath: string, isNew = false): void {
   const db = getDb();
   const now = new Date().toISOString();
   profile.updatedAt = now;
   const businessCategory = profile.businessCategory || null;
+  const profileJson = serializeProfileJson(db, profile, isNew);
   if (isNew) {
     db.prepare(
       `INSERT INTO cases (id, name, case_number, court, cause_of_action, stage, our_position, business_category, template_key, root_path, profile_json, created_at, updated_at)
@@ -526,7 +564,7 @@ export function saveCaseRow(profile: CaseProfile, rootPath: string, isNew = fals
       businessCategory,
       profile.templateKey,
       rootPath,
-      JSON.stringify(profile),
+      profileJson,
       now,
       now
     );
@@ -542,7 +580,7 @@ export function saveCaseRow(profile: CaseProfile, rootPath: string, isNew = fals
       profile.ourPosition,
       businessCategory,
       profile.templateKey,
-      JSON.stringify(profile),
+      profileJson,
       now,
       profile.caseId
     );

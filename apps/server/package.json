@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs'); if (fs.existsSync('migrations')) fs.cpSync('migrations','dist/migrations',{recursive:true});\"",
     "start": "node dist/index.js",
+    "db:migrate": "tsx src/migrateCli.ts",
+    "db:migrate:dry-run": "tsx src/migrateCli.ts --dry-run",
     "test": "tsx --test src/tests/*.test.ts"
   },
   "dependencies": {
