@@ -6,6 +6,14 @@
 
 ---
 
+## v0.137（2026-12-18）— B1 数据库迁移基座、候选表建表与案件资料手填保护底座（解除 B 侧阻塞）
+
+- **A-1（B1 迁移基座 + 候选表）**：新增 `apps/server/migrations/0001_case_profile_candidates.sql`、`apps/server/src/dbMigrations.ts` 与 `apps/server/src/migrateCli.ts`（`pnpm db:migrate` / `pnpm db:migrate:dry-run`），支持编号 SQL 扫描、防重复编号、SHA-256 防篡改、dry-run 零写入、存量库迁移前 `WAL checkpoint + VACUUM INTO` 非覆盖备份及单迁移事务失败回滚；接入 `db.ts:getDb()` 自动初始化并在构建时同步拷贝至 `apps/server/dist/migrations/`。
+- **A-2（保留手填账本）**：`apps/server/src/db.ts:saveCaseRow()` 新增 `serializeProfileJson()`，更新案件资料时保留 `cases.profile_json.fieldManualEdits` 附加键，不改共享 `CaseProfile` 类型，不写入 `_案件元数据.json` / 坚果云，损坏 JSON 兜底不阻塞保存。
+- **A-3（路由手填登记）**：新增 `apps/server/src/profileManualEdits.ts` 并接入 `PATCH /api/cases/:caseId/profile`，仅在六字段（案号/法院/案由/我方当事人/对方当事人/第三人）值真正变化时写入 `fieldManualEdits`（不改 `cases.updated_at`，`try/catch` 兜底不阻断保存）。
+- **A-4 / A-7（协作口径确认）**：放行 B 侧调用 `syncLedgerFiles` / `withDocumentTransaction` / `updateCaseProfile`；授权 B 在多模块共用面板 `CaseInfoPanel.tsx` 内做最小接线；明确 Agent 写概况默认不算手填，并预约后续 B 侧迁移编号 `0002`–`0005`。
+- **验证与重启**：新增 5 项回归测试；`pnpm build`、服务端 561/561、Web 115/115、MCP 4/4、Python 委托生成器 140/140、执行计算 1/1 全绿；3090 服务已重启并在真实主库完成迁移前 `VACUUM INTO` 自动备份与健康核验。详见 [v0.137 交接](docs/handover/HANDOVER_v0.137.md) 与 [修订方案](docs/architecture/B1_MIGRATION_AND_PROFILE_GUARD_PLAN.md)。
+
 ## v0.136（2026-12-18）— 工作交接：B 侧暂停、B1 接口契约/决策简报/A 侧待实现清单与远端同步
 
 - **性质**：工作交接（非发布）；本轮仅文档与协作状态，无生产代码、测试代码、配置、数据库或构建产物变更；未打 tag、未建 Release。

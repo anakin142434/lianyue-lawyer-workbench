@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.136`**（工作交接/非发布：B 侧暂停等待 A；未打 tag） · 累计迭代：**136 个版本**（`v0.1` → `v0.136`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.137`**（A 侧落地 B1 迁移基座与手填保护底座，解除 B 侧阻塞） · 累计迭代：**137 个版本**（`v0.1` → `v0.137`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.137` | 2026-12-18 | A 侧完成 A-1～A-4 解除 B 侧阻塞：落地 B1 编号 SQL 迁移基座（`dbMigrations.ts`、`migrateCli.ts`、`0001_case_profile_candidates.sql`）、`db.ts` 保存保留 `fieldManualEdits`、`PATCH profile` 登记六字段手填变更并书面确认共享写域；561+115+4+140+1 全测通过并重启 3090 | [HANDOVER_v0.137.md](docs/handover/HANDOVER_v0.137.md) |
 | `v0.136` | 2026-12-18 | 工作交接（非发布；仅文档）：B 侧开发暂停等待 A；新增 B1 接口契约与候选表 DDL 草案、待拍板决策简报、A 侧待实现清单、版本说明书；同步远端 `main`；无代码变更、未打 tag | [HANDOVER_v0.136.md](docs/handover/HANDOVER_v0.136.md) |
 | `v0.135` | 2026-12-18 | PR #1–#6 已合并：模块 6 证据目录规则服务端化、抽取纯逻辑与共享类型、画像候选确认区独立组件与前端测试、Windows LOCAL_SKILL_DIRS 分隔符修复；Web 115/115、抽取定向 17/17、localSkillDirs 4/4；未打 tag | [HANDOVER_v0.135.md](docs/handover/HANDOVER_v0.135.md) |
 | `v0.134` | 2026-12-17 | 工作交接（非发布；PR #1 未合并）：修复模块 5 Python 生成器执行计算表的 Windows 默认 Node 路径（`node.exe`），新增跨平台路径测试；无环境变量下 140 tests OK，5F+9E 清零 | [HANDOVER_v0.134.md](docs/handover/HANDOVER_v0.134.md) |
