@@ -40,7 +40,7 @@ import {
   upsertDocument,
   withDocumentTransaction
 } from './db.js';
-import { parseDocumentFile } from './docParser.js';
+import { parseDocumentForUse } from './documentAccess.js';
 import { findDuplicateDocumentOnDisk, getUniqueCaseFilePath, listCaseDirectories } from './caseFiles.js';
 import { extractPreservationExpiries } from './preservationCandidate.js';
 import { createStandaloneTodo, completeStandaloneTodoByOperationId, completeStandaloneTodosBySourceIntakeId } from './standaloneTodoService.js';
@@ -241,14 +241,17 @@ export async function analyzeIntakeFiles(params: {
     const sha256 = computeSha256(file.buffer);
 
     try {
-      const parsed = await parseDocumentFile({
+      const parseParams = {
         absPath: rawPath,
         fileName: file.filename,
         ext,
         mimeType: file.mimetype,
-        cacheDir: path.join(itemDir, 'cache'),
-        forceMineru: Boolean(forceMineru)
-      });
+        cacheDir: path.join(itemDir, 'cache')
+      };
+      // C1 显式策略：只有调用方 forceMineru=true 才允许 OCR；否则本地登记策略，零外呼。
+      const parsed = forceMineru
+        ? await parseDocumentForUse('ocr', { ...parseParams, forceMineru: true })
+        : await parseDocumentForUse('register', parseParams);
 
       const fullText = parsed.pages.map((p) => p.text).join('\n\n');
       const excerpt = buildExcerpt(parsed.pages);

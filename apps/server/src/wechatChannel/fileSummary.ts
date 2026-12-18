@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseDocumentFile } from '../docParser.js';
+import { parseDocumentForUse } from '../documentAccess.js';
 import {
   createModelClient,
   getModelRequestDefaults,
@@ -39,18 +39,17 @@ async function extractLocalText(absPath: string, fileName: string): Promise<stri
   if (ext === '.txt' || ext === '.md') return fs.readFileSync(absPath, 'utf8');
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-summary-'));
   try {
-    const parsed = await parseDocumentFile({
+    const parsed = await parseDocumentForUse('preview', {
       absPath,
       fileName,
       ext,
       mimeType: mimeForExt(ext),
       cacheDir,
-      skipVision: true,
       preferRawText: true
     });
     return (parsed.pages || []).map((page) => page.text || '').join('\n').trim();
   } finally {
-    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
 

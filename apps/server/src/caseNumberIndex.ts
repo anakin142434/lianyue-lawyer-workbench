@@ -3,14 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import mammoth from 'mammoth';
 import type { CaseProfile } from '@litigation/shared';
-import { parseDocumentFile } from './docParser.js';
+import { parseDocumentForUse } from './documentAccess.js';
 
 // Case-number recovery for disk-only matters: many scanned-in cases have an
 // empty profile.caseNumber / party list and zero registered documents, so the
 // deterministic pre-match can never hit them. We recall candidate matters by
 // party tokens (including names parsed from the case title), then verify the
 // incoming document's case number against the text of the case's own files.
-// Verification is read-only, native-text only (skipVision: no OCR, no models)
+// Verification is read-only, local text layer only (preview policy: no OCR, no models)
 // and fails closed: zero or multiple verified matters means no match.
 
 export function normalizeCaseNumber(raw: string): string {
@@ -103,17 +103,16 @@ async function readFileCaseNumbers(absPath: string): Promise<string[]> {
   }
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'case-number-verify-'));
   try {
-    const parsed = await parseDocumentFile({
+    const parsed = await parseDocumentForUse('preview', {
       absPath,
       fileName: path.basename(absPath),
       ext,
       mimeType: '',
-      cacheDir,
-      skipVision: true
+      cacheDir
     });
     return extractNormalizedCaseNumbers(parsed.pages.map((p) => p.text).join('\n'));
   } finally {
-    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
 

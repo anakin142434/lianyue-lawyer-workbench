@@ -30,7 +30,7 @@ import {
   resolveSafeCasePath
 } from '../caseManager.js';
 import { bindings, addSharedNode } from '../sharedLedger.js';
-import { parseDocumentFile } from '../docParser.js';
+import { parseDocumentForUse } from '../documentAccess.js';
 import { findDuplicateDocumentOnDisk, getUniqueCaseFilePath, moveCaseDocumentSafely } from '../caseFiles.js';
 import { classifyAndArchiveDocument } from '../archiveEngine.js';
 import {
@@ -239,14 +239,13 @@ export function registerIntakeRoutes(app: FastifyInstance): void {
       upsertDocument(initialDoc);
 
       try {
-        const parsed = await parseDocumentFile({
+        const parseParams = {
           absPath,
           fileName: file.filename,
           ext,
           mimeType: initialDoc.mimeType,
           cacheDir,
-          forceMineru,
-          onProgress: (message) => {
+          onProgress: (message: string) => {
             caseEvents.emit('case_update', {
               caseId,
               type: 'parse_progress',
@@ -255,7 +254,11 @@ export function registerIntakeRoutes(app: FastifyInstance): void {
               message
             });
           }
-        });
+        };
+        // C1 显式策略：multipart 显式 forceMineru=true 才走 OCR，否则本地登记策略。
+        const parsed = forceMineru
+          ? await parseDocumentForUse('ocr', { ...parseParams, forceMineru: true })
+          : await parseDocumentForUse('register', parseParams);
 
         const parsedDoc: CaseDocument = {
           ...initialDoc,

@@ -21,7 +21,7 @@ import path from 'node:path';
 import { listCaseDirectories } from '../caseFiles.js';
 import { getEffectiveMineruApiKey, runtimeConfig } from '../config.js';
 import { listCases } from '../db.js';
-import { parseDocumentFile } from '../docParser.js';
+import { parseDocumentForUse } from '../documentAccess.js';
 import { normalizeCaseNumber } from '../intakeEngine.js';
 import { parsePdfWithMineru } from '../mineruClient.js';
 import {
@@ -172,20 +172,19 @@ async function extractFileText(
   let localText = '';
   let localError = '';
   try {
-    const parsed = await parseDocumentFile({
+    const parsed = await parseDocumentForUse('preview', {
       absPath,
       fileName,
       ext,
       mimeType: mimeForExt(ext),
       cacheDir,
-      skipVision: true,
       preferRawText: true
     });
     localText = (parsed.pages || []).map((page) => page.text || '').join('\n').trim();
   } catch (err) {
     localError = err instanceof Error ? err.message : String(err);
   } finally {
-    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
   if (localText) return { text: localText, usedOcr: false };
 
