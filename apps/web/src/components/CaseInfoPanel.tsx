@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Sparkles } from 'lucide-react';
 import { api } from '../api';
-import type { CaseProfile, CaseWorkStatus, DeadlineRecord, PartyPosition } from '@litigation/shared';
+import { PROFILE_FIELD_LABELS, type CaseProfile, type CaseWorkStatus, type DeadlineRecord, type PartyPosition, type ProfileCandidate, type ProfileConflict } from '@litigation/shared';
+import { ProfileCandidateReview, RejectedCandidatesToggle, type CandidateOverwritePrompt } from './ProfileCandidateReview';
+import {
+  acceptCandidateAndRefresh,
+  candidateErrorMessage,
+  groupCandidatesForReview,
+  rejectCandidateAndRefresh,
+  type CandidateReviewDeps
+} from '../profileCandidateReview';
 import {
   AutoSaveRequestGuard,
   buildProfilePatch,
@@ -38,6 +46,12 @@ export const CaseInfoPanel: React.FC<{
   const [error, setError] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [extractionMessage, setExtractionMessage] = useState('');
+  const [candidates, setCandidates] = useState<ProfileCandidate[]>([]);
+  const [conflicts, setConflicts] = useState<ProfileConflict[]>([]);
+  const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null);
+  const [candidateError, setCandidateError] = useState('');
+  const [overwritePrompt, setOverwritePrompt] = useState<CandidateOverwritePrompt | null>(null);
+  const [candidateHistory, setCandidateHistory] = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
   const [dismissOpen, setDismissOpen] = useState(false);
   const [dismissing, setDismissing] = useState(false);
@@ -59,6 +73,27 @@ export const CaseInfoPanel: React.FC<{
   activeCaseId.current = profile.caseId;
   onProfileUpdatedRef.current = onProfileUpdated;
 
+  const loadPendingCandidates = useCallback(async (requestCaseId: string): Promise<void> => {
+    try {
+      const result = await api.listProfileCandidates(requestCaseId, { status: 'pending' });
+      if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
+      const list = result.candidates ?? [];
+      setCandidates(list);
+      setCandidateError('');
+      if (list.length > 0) {
+        setCandidateHistory(true);
+      } else {
+        // 待确认空了也要让「已忽略候选 · 可恢复」入口可见，否则误驳后无法恢复。
+        const rejected = await api.listProfileCandidates(requestCaseId, { status: 'rejected' });
+        if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
+        if ((rejected.candidates ?? []).length > 0) setCandidateHistory(true);
+      }
+    } catch (err) {
+      if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
+      setCandidateError(candidateErrorMessage(err));
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     activeCaseId.current = profile.caseId;
@@ -77,12 +112,23 @@ export const CaseInfoPanel: React.FC<{
     setEditMessage('');
     setExtracting(false);
     setExtractionMessage('');
+    setCandidates([]);
+    setConflicts([]);
+    setCandidateBusyId(null);
+    setCandidateError('');
+    setOverwritePrompt(null);
+    setCandidateHistory(false);
     return () => {
       mountedRef.current = false;
       guardRef.current.invalidate();
       if (notesTimerRef.current !== null) window.clearTimeout(notesTimerRef.current);
     };
   }, [profile.caseId]);
+
+  useEffect(() => {
+    activeCaseId.current = profile.caseId;
+    void loadPendingCandidates(profile.caseId);
+  }, [profile.caseId, loadPendingCandidates]);
 
   // 自己的保存回包、状态切换或案卷提取都会更新 updatedAt；只合并非脏字段，绝不重置正在输入的内容。
   useEffect(() => {
@@ -207,6 +253,11 @@ export const CaseInfoPanel: React.FC<{
       const result = await api.extractCaseProfile(requestCaseId);
       if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
       onProfileUpdatedRef.current(result.profile);
+      setConflicts(result.conflicts ?? []);
+      setCandidates(result.candidates ?? []);
+      setCandidateError('');
+      setOverwritePrompt(null);
+      if ((result.candidates ?? []).length > 0 || (result.conflicts ?? []).length > 0) setCandidateHistory(true);
       const changed = result.updatedFields.map((field) => FIELD_LABELS[field] || field).join('、');
       setExtractionMessage(`${result.message}${changed ? `：${changed}` : ''}（读取 ${result.sourceDocumentCount} 份，本地补读 ${result.diskReadCount} 份）`);
     } catch (err) {
@@ -215,6 +266,62 @@ export const CaseInfoPanel: React.FC<{
       if (mountedRef.current && activeCaseId.current === requestCaseId) setExtracting(false);
     }
   }, [extracting, profile.caseId]);
+
+  const candidateDeps = (): CandidateReviewDeps => ({
+    accept: (caseId, candidateId, options) => api.acceptProfileCandidate(caseId, candidateId, options),
+    reject: (caseId, candidateId) => api.rejectProfileCandidate(caseId, candidateId),
+    listPending: async (caseId) => (await api.listProfileCandidates(caseId, { status: 'pending' })).candidates ?? []
+  });
+
+  const acceptCandidate = async (candidateId: string, overwriteManual = false) => {
+    if (candidateBusyId) return;
+    const requestCaseId = activeCaseId.current;
+    setCandidateBusyId(candidateId);
+    setCandidateError('');
+    setOverwritePrompt(null);
+    try {
+      const outcome = await acceptCandidateAndRefresh(candidateDeps(), requestCaseId, candidateId, { overwriteManual });
+      if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
+      if (outcome.outcome === 'accepted') {
+        setCandidates(outcome.candidates);
+        if (outcome.profile) onProfileUpdatedRef.current(outcome.profile);
+      } else if (outcome.outcome === 'manual_conflict') {
+        setOverwritePrompt({
+          candidateId,
+          fieldLabel: outcome.field ? PROFILE_FIELD_LABELS[outcome.field] : undefined,
+          backendMessage: outcome.backendMessage
+        });
+      } else {
+        setCandidateError(outcome.message);
+      }
+    } catch (err) {
+      if (mountedRef.current && activeCaseId.current === requestCaseId) setCandidateError(candidateErrorMessage(err));
+    } finally {
+      if (mountedRef.current && activeCaseId.current === requestCaseId) setCandidateBusyId(null);
+    }
+  };
+
+  const rejectCandidate = async (candidateId: string) => {
+    if (candidateBusyId) return;
+    const requestCaseId = activeCaseId.current;
+    setCandidateBusyId(candidateId);
+    setCandidateError('');
+    setOverwritePrompt(null);
+    try {
+      const outcome = await rejectCandidateAndRefresh(candidateDeps(), requestCaseId, candidateId);
+      if (!mountedRef.current || activeCaseId.current !== requestCaseId) return;
+      if (outcome.outcome === 'rejected') {
+        setCandidates(outcome.candidates);
+        setCandidateHistory(true);
+      } else {
+        setCandidateError(outcome.message);
+      }
+    } catch (err) {
+      if (mountedRef.current && activeCaseId.current === requestCaseId) setCandidateError(candidateErrorMessage(err));
+    } finally {
+      if (mountedRef.current && activeCaseId.current === requestCaseId) setCandidateBusyId(null);
+    }
+  };
 
   const changeStatus = async (choice: Exclude<CaseWorkStatus, 'archived'>) => {
     setStatusSaving(true); setEditMessage('');
@@ -240,6 +347,7 @@ export const CaseInfoPanel: React.FC<{
 
   const last = items.filter((deadline) => deadline.status === 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   const next = items.find((deadline) => deadline.status === 'pending' && deadline.eventDate);
+  const candidateGroups = groupCandidatesForReview(candidates, conflicts);
   const textProps = (field: ProfileEditableField) => ({
     value: draft[field] as string,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => updateField(field, event.target.value),
@@ -305,6 +413,31 @@ export const CaseInfoPanel: React.FC<{
               {editMessage && <p role="status">{editMessage}</p>}
               {extractionMessage && <p>{extractionMessage}</p>}
             </div>
+          )}
+
+          {candidateGroups.length > 0 && (
+            <ProfileCandidateReview
+              groups={candidateGroups}
+              busyId={candidateBusyId}
+              errorMessage={candidateError}
+              overwritePrompt={overwritePrompt}
+              onAccept={(entryId) => void acceptCandidate(entryId, false)}
+              onReject={(entryId) => void rejectCandidate(entryId)}
+              onConfirmOverwrite={() => {
+                if (overwritePrompt) void acceptCandidate(overwritePrompt.candidateId, true);
+              }}
+              onCancelOverwrite={() => setOverwritePrompt(null)}
+            />
+          )}
+          {candidateError && candidateGroups.length === 0 && (
+            <p role="alert" className="mt-3 rounded-md bg-rose-50 px-2.5 py-2 text-[11px] leading-5 text-rose-700">{candidateError}</p>
+          )}
+          {(candidateGroups.length > 0 || candidateHistory) && (
+            <RejectedCandidatesToggle
+              key={profile.caseId}
+              caseId={profile.caseId}
+              onRestored={() => void loadPendingCandidates(profile.caseId)}
+            />
           )}
         </section>
 
