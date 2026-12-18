@@ -6,6 +6,8 @@
 >
 > **B1 接口契约与待拍板决策简报（2026-12-18，仅文档；待 A/律师确认）**：[B1 接口契约与评审清单](b-side-v0.135/B1_MOD6_PROFILE_CANDIDATES_CONTRACT.md) · [待拍板事项决策简报](b-side-v0.135/DECISION_BRIEF_v0.135.md)
 >
+> **B 侧开发暂停等待交接（2026-12-18）**：[A 侧待实现清单](b-side-v0.135/A_SIDE_TODO_v0.135.md)（A 完成后 B 恢复模块 6 画像候选及后续模块 4/5/7 工作）
+>
 > **v0.134 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.134.md](HANDOVER_v0.134.md) · 后续待办：[REMAINING_WORK_v0.134.md](REMAINING_WORK_v0.134.md)
 >
 > **v0.133 常规交接（2026-12-17，工作交接/非发布；PR #1 仍未合并）**：[HANDOVER_v0.133.md](HANDOVER_v0.133.md) · 后续待办：[REMAINING_WORK_v0.133.md](REMAINING_WORK_v0.133.md)
