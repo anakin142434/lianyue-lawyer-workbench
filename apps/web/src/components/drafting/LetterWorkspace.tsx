@@ -52,6 +52,7 @@ function Editor({
     [verified, verify] = useState(false),
     [preview, previewVersion] = useState<{ data: Letter; version: number; id: string; time: string }>(),
     [analysis, setAnalysis] = useState('');
+  const [word, setWord] = useState<File>();
   const area = useRef<HTMLTextAreaElement>(null);
   const id = useRef<string>(crypto.randomUUID()),
     version = useRef(0),
@@ -65,6 +66,7 @@ function Editor({
     d.sender.trim() !== d.recipient.trim() &&
     d.facts.trim() &&
     d.lawyer &&
+    lawyers.some((l) => l.name === d.lawyer) &&
     d.firm.trim() &&
     d.date.trim() &&
     d.term.trim() &&
@@ -222,6 +224,12 @@ function Editor({
       previewVersion({ ...v, id: key, version: n });
     });
   }
+  if (word)
+    return (
+      <React.Suspense fallback={<div className="letter-work">准备 Word 编辑器…</div>}>
+        <WordCopy file={word} close={() => setWord(undefined)} />
+      </React.Suspense>
+    );
   return (
     <div className={'letter-work' + (focus ? ' lw-focus' : '')} role="dialog" aria-label="律师函起草">
       <header>
@@ -563,6 +571,21 @@ function Editor({
               >
                 反馈选段
               </button>
+              <button
+                disabled={!d.body.trim() || !!suggest}
+                onClick={() =>
+                  run('加载模板', async () => {
+                    await save();
+                    setWord(
+                      new File([await service.word(d.body)], '律师函-内部草稿.docx', {
+                        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                      }),
+                    );
+                  })
+                }
+              >
+                Word 排版
+              </button>
               <button onClick={() => expand(!focus)}>{focus ? '返回三栏' : '专注编辑'}</button>
               <button
                 className="lw-primary"
@@ -605,3 +628,5 @@ function Editor({
     </div>
   );
 }
+
+const WordCopy = React.lazy(() => import('./WordCopy'));

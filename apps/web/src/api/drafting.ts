@@ -24,7 +24,7 @@ export const draftingApi = {
   },
   assist: (mode: 'compose' | 'extract' | 'rewrite', text: string, instruction: string) =>
     post<{ text: string }>('assist', { mode, text, instruction, consent: true }),
-  async download(body: string) {
+  async word(body: string) {
     const res = await fetch(base + 'export', {
       method: 'POST',
       headers: {
@@ -35,8 +35,12 @@ export const draftingApi = {
       body: JSON.stringify({ body }),
     });
     if (!res.ok) throw Error('导出失败，请检查本机模板及正文长度。');
+    return res.blob();
+  },
+  async download(body: string) {
+    const blob = await draftingApi.word(body);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(await res.blob());
+    a.href = URL.createObjectURL(blob);
     a.download = '律师函-内部草稿-' + Date.now() + '.docx';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);

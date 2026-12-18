@@ -74,3 +74,8 @@ export function compose(d: Letter) {
     d.date,
   ].join('\n');
 }
+export function checkDraftMark(xml: string) {
+  const text = xml.replace(/<[^>]+>/g, '').replace(/\s/g, '');
+  if (!text.startsWith('内部草稿') || !text.slice(0, 40).includes('不得对外发送'))
+    throw Error('请保留首行内部草稿和不得对外发送标记。');
+}

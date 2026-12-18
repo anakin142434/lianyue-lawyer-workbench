@@ -20,3 +20,8 @@ test('manual paragraph stays untouched on whole-letter suggestions', async () =>
   assert.equal(mergeLines('甲\n新乙', '乙\n被改', ['新乙']), '乙\n新乙');
   assert.throws(() => mergeLines('甲\n乙', '甲', ['乙']));
 });
+test('formatted copies cannot silently lose draft warning', async () => {
+  const { checkDraftMark } = await import('./drafting');
+  assert.throws(() => checkDraftMark('<w:t>律师函</w:t>'));
+  assert.doesNotThrow(() => checkDraftMark('<w:t>内部草稿</w:t><w:t>不得对外发送</w:t>'));
+});
