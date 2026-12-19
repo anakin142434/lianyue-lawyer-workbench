@@ -7,6 +7,11 @@
  * OCR 复用 parsePdfWithMineru()（自带串行队列 / 逐页分片 / 19MiB / 隐私守卫，不指定模型）。
  */
 import crypto from 'node:crypto';
+import {
+  cleanCaseNumberDisplay,
+  extractCausesOfAction,
+  extractPartyTokenGroups
+} from './courtCaseMatcher.js';
 import { rememberWechatCourtSource, wechatIntakeSourceId } from './courtSources.js';
 import { trackedWechatSend } from './conversation.js';
 import {
@@ -80,6 +85,9 @@ export interface TrackedIntakeResult {
   docType: string;
   summary: string;
   caseNumber?: string;
+  parties?: string[];
+  court?: string;
+  causeOfAction?: string;
   matchedCaseId?: string;
   matchedCaseName?: string;
   caseNumberExact: boolean;
@@ -221,7 +229,7 @@ function normalizeStructure(raw: Partial<DocumentStructure>): DocumentStructure 
     isCourtDocument: Boolean(raw.isCourtDocument),
     docType: typeof raw.docType === 'string' ? raw.docType : '未知',
     summary: typeof raw.summary === 'string' ? raw.summary.slice(0, 600) : '',
-    caseNumber: typeof raw.caseNumber === 'string' ? raw.caseNumber : null,
+    caseNumber: cleanCaseNumberDisplay(typeof raw.caseNumber === 'string' ? raw.caseNumber : null) || null,
     court: typeof raw.court === 'string' ? raw.court : null,
     parties: Array.isArray(raw.parties) ? raw.parties.filter((p): p is string => typeof p === 'string') : [],
     hearing: {
@@ -481,15 +489,19 @@ function matchUniqueCase(
       if (hits.length > 1) return { reason: 'ambiguous' };
     }
   }
-  // 台账案号常为空：退到「最长当事人名在案件名中唯一命中」，多命中仍不猜。
-  const names = [...new Set((parties || []).map((p) => p.trim()).filter((p) => p.length >= 2))].sort(
-    (a, b) => b.length - a.length
-  );
-  const longest = names[0];
-  if (!longest) return { reason: caseNumber ? 'no_match' : 'no_case_number' };
-  const hits = cases.filter((item) => item.name.includes(longest));
-  if (hits.length === 1) return { unique: hits[0], reason: 'party_unique' };
-  return { reason: hits.length ? 'ambiguous' : 'no_match' };
+  // 台账案号常为空：退到当事人全称/企业字号简称在案件名中唯一命中，多命中仍不猜。
+  const groups = extractPartyTokenGroups(parties || []);
+  if (!groups.length) return { reason: caseNumber ? 'no_match' : 'no_case_number' };
+  const candidateTokens = Array.from(
+    new Set(groups.flatMap((group) => [group.full, ...(group.short ? [group.short] : [])]))
+  ).sort((a, b) => b.length - a.length);
+  let sawMultiple = false;
+  for (const token of candidateTokens) {
+    const hits = cases.filter((item) => item.name.includes(token));
+    if (hits.length === 1) return { unique: hits[0], reason: 'party_unique' };
+    if (hits.length > 1) sawMultiple = true;
+  }
+  return { reason: sawMultiple ? 'ambiguous' : 'no_match' };
 }
 
 function caseReasonLabel(reason: string): string {
@@ -543,6 +555,12 @@ async function writeTodos(
   }
 
   const opBase = wechatIntakeSourceId(params.fileName, params.sourceUrl);
+  const normalizedCaseKey = structure.caseNumber ? normalizeCaseNumber(structure.caseNumber) : '';
+  // 同一条法院短信可能含多份同案号传票（不同被传唤人）：按批次+归一化案号/文书类型幂等去重，
+  // 避免同一场开庭生成多条重复待办。
+  const dedupeKey = params.batchId
+    ? `wechat-batch:${params.batchId}:${normalizedCaseKey || structure.docType}`
+    : opBase;
   const caseLabel = caseTarget?.name || structure.caseNumber || structure.docType;
   const standaloneSourceId = caseTarget ? undefined : opBase;
   if (standaloneSourceId) outcome.standaloneSourceId = standaloneSourceId;
@@ -555,8 +573,8 @@ async function writeTodos(
       eventTime: hearingTime || undefined,
       place: structure.hearing.place || undefined,
       notes: `微信下载文书自动登记：${params.fileName}${structure.hearing.quote ? `；原文：${structure.hearing.quote}` : ''}`,
-      operationId: `${opBase}:hearing:${hearingDate}`,
-      caseOperationId: `${opBase}:hearing:${hearingDate}:case`
+      operationId: `${dedupeKey}:hearing:${hearingDate}`,
+      caseOperationId: `${dedupeKey}:hearing:${hearingDate}:case`
     });
   }
 
@@ -572,8 +590,8 @@ async function writeTodos(
       notes: `微信下载文书自动登记：${params.fileName}；${parts}；到期日 ${expiryDate}（文书明示）${structure.preservation.quote ? `；原文：${structure.preservation.quote}` : ''}`,
       propertySummary: structure.preservation.propertySummary || undefined,
       preservationCourt: structure.preservation.court || structure.court || undefined,
-      operationId: `${opBase}:preservation:${expiryDate}`,
-      caseOperationId: `${opBase}:preservation:${expiryDate}:case`
+      operationId: `${dedupeKey}:preservation:${expiryDate}`,
+      caseOperationId: `${dedupeKey}:preservation:${expiryDate}:case`
     });
   }
 
@@ -584,8 +602,8 @@ async function writeTodos(
       title: `处理法院文书：${structure.docType}${structure.caseNumber ? `（${structure.caseNumber}）` : ''}`,
       eventDate: today,
       notes: `来源：微信法院短信；文件：${params.fileName}${caseTarget ? `；案件：${caseTarget.name}` : '；尚未确认归档案件'}`,
-      operationId: `${opBase}:process`,
-      caseOperationId: `${opBase}:process:case`
+      operationId: `${dedupeKey}:process:${structure.docType}`,
+      caseOperationId: `${dedupeKey}:process:${structure.docType}:case`
     });
   }
 
@@ -774,9 +792,15 @@ export async function runDocumentIntake(
       };
     }
 
-    const structure = params.extractStructure
+    const rawStructure = params.extractStructure
       ? await params.extractStructure(text)
       : await extractStructure(text);
+    const structure = rawStructure
+      ? {
+          ...rawStructure,
+          caseNumber: cleanCaseNumberDisplay(rawStructure.caseNumber) || null
+        }
+      : null;
     if (!structure) {
       const reply = `【${params.fileName}】已读取正文，但结构化识别未完成；文件已保留，可在工作台打开或另存到案卷。`;
       if (!params.trackDecision) await safeSend(send, params, reply);
@@ -841,6 +865,9 @@ export async function runDocumentIntake(
           docType: structure.docType,
           summary: structure.summary,
           caseNumber: structure.caseNumber || undefined,
+          parties: structure.parties.length ? structure.parties : undefined,
+          court: structure.court || undefined,
+          causeOfAction: extractCausesOfAction(structure.summary, structure.relationAnalysis)[0],
           matchedCaseId: matched.unique?.id,
           matchedCaseName: matched.unique?.name,
           caseNumberExact,
