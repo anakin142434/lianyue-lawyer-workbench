@@ -129,11 +129,11 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
     const previewLogs = sortedLogs.slice(0, 2);
     return (
       <section
-        className="flex flex-col justify-between rounded-2xl border border-[#e6e9f0] border-t-[3px] border-t-[#b42343] bg-white px-6 pb-5 pt-5 shadow-[0_6px_24px_rgba(180,35,67,0.06),0_1px_3px_rgba(23,36,58,0.04)]"
+        className="flex flex-col gap-3.5 rounded-2xl border border-[#e6e9f0] border-t-[3px] border-t-[#b42343] bg-white px-6 pb-4 pt-5 shadow-[0_6px_24px_rgba(180,35,67,0.06),0_1px_3px_rgba(23,36,58,0.04)]"
         aria-label="记录日志"
       >
-        <div>
-          <div className="mb-3.5 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-1 flex-col">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f9edf0] text-[#b42343]">
                 <PenLine className="h-[18px] w-[18px]" />
@@ -148,7 +148,7 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
             </span>
           </div>
 
-          <form onSubmit={(event) => void record(event)} className="rounded-xl border-[1.5px] border-[#e2c5ce] bg-[#fafbfc] px-4 py-3.5 transition-colors focus-within:border-[#b42343] focus-within:bg-white">
+          <form onSubmit={(event) => void record(event)} className="flex flex-1 flex-col rounded-xl border-[1.5px] border-[#e2c5ce] bg-[#fafbfc] px-4 py-3.5 transition-colors focus-within:border-[#b42343] focus-within:bg-white">
             <textarea
               aria-label="今天做了什么"
               value={text}
@@ -166,9 +166,9 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
               rows={3}
               maxLength={20000}
               placeholder="今天做了什么？一段话可同时记录多个案件，写上案名、案号或当事人更容易自动归类…"
-              className="w-full resize-none bg-transparent text-[14px] leading-7 text-slate-800 outline-none placeholder:text-slate-400"
+              className="min-h-[118px] w-full flex-1 resize-none bg-transparent text-[14px] leading-7 text-slate-800 outline-none placeholder:text-slate-400"
             />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#eef0f4] pt-3">
+            <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[#eef0f4] pt-3">
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
                 <span className="rounded border border-[#e5e8ef] bg-white px-2 py-0.5 text-[#526071]">支持多案混记</span>
                 <span className="rounded border border-[#e5e8ef] bg-white px-2 py-0.5 text-[#526071]">自动匹配案名 / 案号</span>
@@ -260,7 +260,7 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
           })}
         </div>
 
-        <div className="mt-4 border-t border-[#eff2f6] pt-3.5">
+        <div className="shrink-0 border-t border-[#eff2f6] pt-3">
           {sortedLogs.length === 0 ? (
             <div className="flex items-center justify-between text-[12px] text-slate-400">
               <span>今日最近记录</span>
