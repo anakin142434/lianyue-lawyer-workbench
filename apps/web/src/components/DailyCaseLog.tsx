@@ -148,7 +148,7 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
             </span>
           </div>
 
-          <form onSubmit={(event) => void record(event)} className="flex flex-1 flex-col rounded-xl border-[1.5px] border-[#e2c5ce] bg-[#fafbfc] px-4 py-3.5 transition-colors focus-within:border-[#b42343] focus-within:bg-white">
+          <form onSubmit={(event) => void record(event)} className="flex flex-1 flex-col rounded-xl border border-[#e2c5ce] bg-[#fafbfc] px-4 py-3.5 transition-colors focus-within:bg-white">
             <textarea
               aria-label="今天做了什么"
               value={text}
@@ -166,7 +166,7 @@ export function DailyCaseLog({ cases, onOpenCase, variant = 'default' }: DailyCa
               rows={3}
               maxLength={20000}
               placeholder="今天做了什么？一段话可同时记录多个案件，写上案名、案号或当事人更容易自动归类…"
-              className="min-h-[118px] w-full flex-1 resize-none bg-transparent text-[14px] leading-7 text-slate-800 outline-none placeholder:text-slate-400"
+              className="hero-log-textarea min-h-[118px] w-full flex-1 resize-none bg-transparent text-[14px] leading-7 text-slate-800 outline-none placeholder:text-slate-400"
             />
             <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[#eef0f4] pt-3">
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
