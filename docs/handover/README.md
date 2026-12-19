@@ -2,6 +2,8 @@
 
 > **强制协作规则**：本项目采用增量交接制度。任何 Agent 或开发者每完成一轮有效迭代，都必须在本目录新增对应版本的 `HANDOVER_vX.Y.md`，并在下表登记，确保后续接手者无需翻看历史聊天记录即可完整理解设计思路、踩坑约束与当前状态。
 >
+> **v0.139 正式发布（2026-12-19；模块 1 微信法院文书整批多维案件召回、编号确认、上下文联动与同批待办去重）**：[HANDOVER_v0.139.md](HANDOVER_v0.139.md)
+>
 > **v0.138 正式发布（2026-12-18；模块 6 画像候选 B1 落地、A-5 Windows 测试门禁清零、A-6 C1 剩余调用点收口）**：[HANDOVER_v0.138.md](HANDOVER_v0.138.md)
 >
 > **v0.137 正式发布（2026-12-18；A 侧完成 A-1～A-4，B 侧可恢复开发）**：[HANDOVER_v0.137.md](HANDOVER_v0.137.md) · 修订方案：[B1_MIGRATION_AND_PROFILE_GUARD_PLAN.md](../architecture/B1_MIGRATION_AND_PROFILE_GUARD_PLAN.md)

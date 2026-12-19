@@ -6,6 +6,13 @@
 
 ---
 
+## v0.139（2026-12-19）— 模块 1 微信法院文书整批多维案件召回、编号确认、上下文联动与同批待办去重
+
+- **整批多维案件召回与候选推荐**：新增 `apps/server/src/wechatChannel/courtCaseMatcher.ts`，合并同一法院短信批次内所有 PDF 的案号（去空白归一化）、当事人全称/企业核心字号简称、案由与法院，先做台账案号与卷内本地只读案号核验（零 OCR/视觉），未精确命中时按多维加权评分输出 Top 5 候选案件与命中理由。
+- **微信交互与主 Agent 上下文闭环**：`courtArchive.ts` 支持编号快捷归档（如回复「1」）、直接回复唯一案件名（免「归档到」前缀）、口语尾缀剥离，以及基于 15 分钟 `lastFocusedCases` 的指代消解（「放到这个项目文件夹里去」）；`agentRuntime.ts` 与 `service.ts` 打通待归档批次上下文注入与锁定案件回写，避免主 Agent 误判为查询单一字段。
+- **同批传票待办幂等去重**：`documentIntake.ts` 与 `courtArchive.ts` 对案号去空白归一化，并在带 `batchId` 时按批次+归一化案号生成 `operationId`，同批多份同案号传票不再重复生成 4 条待办。
+- **验证**：新增 5 项回归测试；`pnpm build` exit 0；服务端 589/589、Web 117/117、Legal MCP 4/4、Python 委托生成器 140/140 + 执行计算表 1/1 全绿。详见 [v0.139 交接](docs/handover/HANDOVER_v0.139.md)。
+
 ## v0.138（2026-12-18）— 模块 6 画像候选 B1 落地、A-5 Windows 测试门禁清零、A-6 C1 剩余调用点收口
 
 - **模块 6 画像候选 B1（服务层 / 六段管线 / 候选路由 / 面板接线）**：新增 `apps/server/src/profileCandidates.ts`（候选表读写、去重 upsert、采纳事务、手填 409 保护、驳回/恢复、驳回沉淀）；`caseProfileExtractor.ts` 升级为六段管线（本地材料加载 → 关键页 → 字段切窗 → 逐份模型抽取 → 逐字引用校验 → 案号聚类/冲突），直写只保留严格门槛，其余全部落候选并附原因；`routes/caseAnalysis.ts` 新增候选列表/采纳/驳回/恢复路由并扩展 `extract-profile` 响应；`CaseInfoPanel.tsx` 最小接线 `ProfileCandidateReview` 与恢复入口；抽取链路零 OCR/视觉外呼。
