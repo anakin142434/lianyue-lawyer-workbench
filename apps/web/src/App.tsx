@@ -840,6 +840,18 @@ export const App: React.FC = () => {
       if (route.kind === 'deadline') {
         setCaseTab('todos-logs');
         setDeadlineCommandRequest({ text, nonce: Date.now(), result: route.deadline });
+        const dl = route.deadline;
+        if (dl?.drafts?.length) {
+          notify(`已识别 ${dl.drafts.length} 条待办草稿，请在「待办与日志」核对并点击确认写入`);
+        } else if (dl?.intent === 'clarify') {
+          notify(dl.message || '请补充明确日期，已在「待办与日志」打开新增表单');
+        } else if (dl?.intent === 'cancel') {
+          notify('已切换到「待办与日志」，请在对应事项上确认取消');
+        } else if (dl?.intent === 'reschedule') {
+          notify('已切换到「待办与日志」，请核对改期信息');
+        } else {
+          notify('已切换到「待办与日志」');
+        }
         return;
       }
       if (route.action === 'work-log-export') {

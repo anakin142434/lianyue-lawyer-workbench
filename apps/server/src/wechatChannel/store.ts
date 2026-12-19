@@ -88,6 +88,13 @@ export interface PendingCourtIntakeItem {
     propertySummary?: string;
     quote?: string;
   }>;
+  appealDeadline?: {
+    eventDate: string;
+    baseDate: string;
+    days: number;
+    title?: string;
+    notes?: string;
+  } | null;
   error?: string;
 }
 

@@ -121,3 +121,24 @@ test('parses month-day without explicit year and rolls past dates to next year',
 test('missing dates never produce a candidate', () => {
   assert.deepEqual(parseDeadlineByRules('记得提交代理词'), []);
 });
+
+test('一审判决上诉期指令在模型返回 clarify 时兜底生成 +15 日（刑事 +10 日），否定语不误写', async () => {
+  const { computeAppealDeadlineDate, todayLocalIso } = await import('../appealCandidate.js');
+  next = { route: 'deadline', deadline: { intent: 'clarify' } };
+
+  const civil = await routeCaseCommand('收到一审判决，设置15日上诉期待办');
+  assert.equal(civil.kind, 'deadline');
+  assert.equal(civil.deadline?.intent, 'create');
+  assert.equal(civil.deadline?.drafts.length, 1);
+  assert.equal(civil.deadline?.drafts[0].eventType, '上诉');
+  assert.equal(civil.deadline?.drafts[0].eventDate, computeAppealDeadlineDate(todayLocalIso(), 15));
+  assert.deepEqual(civil.deadline?.drafts[0].remindBeforeDays, [10, 5, 3, 1]);
+
+  const criminal = await routeCaseCommand('收到刑事一审判决，设置上诉期待办');
+  assert.equal(criminal.deadline?.intent, 'create');
+  assert.equal(criminal.deadline?.drafts[0].eventDate, computeAppealDeadlineDate(todayLocalIso(), 10));
+
+  const negated = await routeCaseCommand('不要记录一审判决上诉期');
+  assert.equal(negated.deadline?.intent, 'clarify');
+  assert.equal(negated.deadline?.drafts.length, 0);
+});

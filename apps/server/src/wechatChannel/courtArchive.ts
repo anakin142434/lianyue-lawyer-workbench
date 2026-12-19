@@ -571,6 +571,20 @@ function moveStandaloneTodosToCase(
         return;
       }
     }
+    if (item.appealDeadline?.eventDate) {
+      try {
+        create({
+          caseId,
+          eventType: '上诉',
+          title: item.appealDeadline.title || `一审判决上诉期届满：${caseName}`,
+          eventDate: item.appealDeadline.eventDate,
+          notes: `微信法院短信归档转入：${item.fileName}${item.appealDeadline.notes ? `；${item.appealDeadline.notes}` : ''}`,
+          operationId: `${dedupeKey}:appeal:${item.appealDeadline.eventDate}:case`
+        });
+      } catch {
+        return;
+      }
+    }
     try {
       create({
         caseId,
@@ -639,7 +653,9 @@ export async function archiveStandaloneWechatTodo(
       for (const entry of listStandaloneTodos().filter(record => record.sourceIntakeId === source)) {
         const operation = entry.operationId || '';
         const eventType = operation.startsWith(`${source}:hearing:`) ? '开庭'
-          : operation.startsWith(`${source}:preservation:`) ? '保全到期' : '法院文书';
+          : operation.startsWith(`${source}:preservation:`) ? '保全到期'
+            : (operation.startsWith(`${source}:appeal:`) || operation.includes(':appeal:')) ? '上诉'
+              : '法院文书';
         await writeDeadline({
           caseId, eventType, title: entry.title, eventDate: entry.eventDate, eventTime: entry.eventTime,
           place: entry.place, notes: entry.notes, sourceDocId: result.docId,

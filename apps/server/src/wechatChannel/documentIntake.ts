@@ -23,6 +23,7 @@ import {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { extractFirstInstanceAppealDeadline, type AppealDeadlineCandidate } from '../appealCandidate.js';
 import { listCaseDirectories } from '../caseFiles.js';
 import { getEffectiveMineruApiKey, runtimeConfig } from '../config.js';
 import { listCases } from '../db.js';
@@ -98,7 +99,16 @@ export interface TrackedIntakeResult {
   standaloneSourceId?: string;
   hearing?: TrackedIntakeHearing | null;
   preservationExpiries?: TrackedIntakePreservation[];
+  appealDeadline?: TrackedIntakeAppeal | null;
   error?: string;
+}
+
+export interface TrackedIntakeAppeal {
+  eventDate: string;
+  baseDate: string;
+  days: number;
+  title?: string;
+  notes?: string;
 }
 
 export interface TrackedIntakeHearing {
@@ -122,6 +132,7 @@ interface TodoSpec {
   eventTime?: string;
   place?: string;
   notes?: string;
+  remindBeforeDays?: number[];
   propertySummary?: string;
   preservationCourt?: string;
   operationId: string;
@@ -526,7 +537,8 @@ async function writeTodos(
   matched: ReturnType<typeof matchUniqueCase>,
   hearingDate: string | null,
   hearingTime: string | null,
-  expiryDate: string | null
+  expiryDate: string | null,
+  appealDeadline: AppealDeadlineCandidate | null = null
 ): Promise<TodoOutcome> {
   const outcome: TodoOutcome = {
     todoIds: [],
@@ -595,6 +607,18 @@ async function writeTodos(
     });
   }
 
+  if (appealDeadline) {
+    outcome.specs.push({
+      eventType: '上诉',
+      title: appealDeadline.title,
+      eventDate: appealDeadline.eventDate,
+      remindBeforeDays: appealDeadline.remindBeforeDays,
+      notes: `微信下载文书自动登记：${params.fileName}；${appealDeadline.notes}`,
+      operationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}`,
+      caseOperationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}:case`
+    });
+  }
+
   if (params.ensureProcessingTodo) {
     const today = todayLocal();
     outcome.specs.push({
@@ -617,7 +641,14 @@ async function writeTodos(
       suggestedStandardFolder: standardFolderForDocType(structure.docType), todoIds: [], todoTitles: [],
       preservationExpiries: expiryDate ? [{
         eventDate: expiryDate, propertySummary: structure.preservation.propertySummary || undefined
-      }] : []
+      }] : [],
+      appealDeadline: appealDeadline ? {
+        eventDate: appealDeadline.eventDate,
+        baseDate: appealDeadline.baseDate,
+        days: appealDeadline.days,
+        title: appealDeadline.title,
+        notes: appealDeadline.notes
+      } : null
     });
   }
 
@@ -635,6 +666,7 @@ async function writeTodos(
           eventTime: spec.eventTime,
           place: spec.place,
           notes: spec.notes,
+          remindBeforeDays: spec.remindBeforeDays,
           propertySummary: spec.propertySummary,
           preservationCourt: spec.preservationCourt,
           operationId: spec.caseOperationId
@@ -662,6 +694,8 @@ async function writeTodos(
         outcome.created.push(
           `保全到期 ${spec.eventDate}${spec.propertySummary ? ` · ${spec.propertySummary}` : ''}`
         );
+      } else if (spec.eventType === '上诉') {
+        outcome.created.push(`一审判决上诉期届满 ${spec.eventDate}`);
       } else {
         outcome.created.push(`处理法院文书（${spec.eventDate}）`);
       }
@@ -825,7 +859,15 @@ export async function runDocumentIntake(
       structure.preservation.quote,
       text
     );
-    const outcome = await writeTodos(params, structure, matched, hearingDate, hearingTime, expiryDate);
+    const appealCaseLabel = matched.unique && (matched.reason === 'unique' || !params.ensureProcessingTodo)
+      ? matched.unique.name
+      : (structure.caseNumber || structure.docType);
+    const appealDeadline = extractFirstInstanceAppealDeadline(text, {
+      docType: structure.docType,
+      fileName: params.fileName,
+      caseLabel: appealCaseLabel
+    });
+    const outcome = await writeTodos(params, structure, matched, hearingDate, hearingTime, expiryDate, appealDeadline);
     const standardFolder = standardFolderForDocType(structure.docType);
     let suggestedFolderPath: string | undefined;
     if (matched.unique) {
@@ -890,7 +932,16 @@ export async function runDocumentIntake(
                 propertySummary: structure.preservation.propertySummary || undefined,
                 quote: structure.preservation.quote || undefined
               }]
-            : []
+            : [],
+          appealDeadline: appealDeadline
+            ? {
+                eventDate: appealDeadline.eventDate,
+                baseDate: appealDeadline.baseDate,
+                days: appealDeadline.days,
+                title: appealDeadline.title,
+                notes: appealDeadline.notes
+              }
+            : null
         }
       : undefined;
     return { ok: true, text: reply, analysis, tracked };

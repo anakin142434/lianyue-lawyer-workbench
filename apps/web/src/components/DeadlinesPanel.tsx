@@ -37,6 +37,10 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
   const [loading, setLoading] = useState(false);
   const [refreshError, setRefreshError] = useState<string>();
   const latestLoad = useRef(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const scrollBodyTop = () => {
+    window.requestAnimationFrame(() => bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' }));
+  };
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [manual, setManual] = useState<{ title: string; eventType: string; eventDate: string; eventTime: string }>();
   const [confirming, setConfirming] = useState(false);
@@ -93,12 +97,34 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
     }
   }, [focusId, deadlines]);
 
-  const applyPlan = async (result: DeadlineParseResult) => {
+  const applyPlan = async (result: DeadlineParseResult, sourceText = '') => {
     setDrafts(result.drafts);
     setMove(undefined);
     setPlanNotice(result.message || '');
     if (result.intent === 'cancel') {
-      setPlanNotice('请在下方找到原事项，并在该事项上确认取消。');
+      const msg = '请在下方找到原事项，并在该事项上确认取消。';
+      setPlanNotice(msg);
+      onNotify(msg);
+      scrollBodyTop();
+      return;
+    }
+    if (result.intent === 'clarify') {
+      const msg = result.message || '请补充明确日期，已在下方打开新增表单。';
+      setPlanNotice(msg);
+      onNotify(msg);
+      const eventType = /上诉|判决/.test(sourceText)
+        ? '上诉'
+        : /开庭|庭审/.test(sourceText)
+          ? '开庭'
+          : /保全|续封|查封/.test(sourceText)
+            ? '保全到期'
+            : '其他';
+      setManual({ title: sourceText.trim().slice(0, 80), eventType, eventDate: '', eventTime: '' });
+      scrollBodyTop();
+      return;
+    }
+    if (result.drafts.length > 0) {
+      scrollBodyTop();
     }
     if (result.intent !== 'reschedule' || !result.change) return;
     const change = result.change;
@@ -127,9 +153,15 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
     setMove(undefined);
     const apply = async () => {
       try {
-        await applyPlan(commandRequest.result ?? await api.parseDeadlineCommand(caseId, commandRequest.text));
+        await applyPlan(
+          commandRequest.result ?? await api.parseDeadlineCommand(caseId, commandRequest.text),
+          commandRequest.text
+        );
       } catch (error) {
-        setPlanNotice(error instanceof Error ? error.message : String(error));
+        const msg = error instanceof Error ? error.message : String(error);
+        setPlanNotice(msg);
+        onNotify(`待办识别失败：${msg}`);
+        scrollBodyTop();
       } finally {
         setParsing(false);
       }
@@ -271,7 +303,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
         </header>
       )}
 
-      <div className={bodyClass}>
+      <div ref={bodyRef} className={bodyClass}>
         {!compactColumn && (
           <div className="flex items-center justify-between">
             <div>

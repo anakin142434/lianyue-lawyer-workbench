@@ -1,4 +1,5 @@
 import type { CaseCommandRoute, DeadlineParseResult } from '@litigation/shared';
+import { extractFirstInstanceAppealDeadline } from './appealCandidate.js';
 import { runDshWorkflow } from './dshBridge.js';
 import { getBuiltinWorkflowSkill, getSkillWithBody } from './skillLoader.js';
 import { validEventDate, validEventTime, type DeadlineInput } from './workflowService.js';
@@ -228,6 +229,25 @@ function readCandidateSlot(raw: Record<string, unknown>, source: string, now: Da
   return { eventDate, eventTime: eventTime || undefined, quote };
 }
 
+const NEGATED_APPEAL_RE = /(?:不要|别|不用|无需|不必|先不)(?:记录|登记|设置|添加|新增|提醒|建)/;
+
+function resolveAppealFallback(text: string, now: Date): DeadlineParseResult | null {
+  if (NEGATED_APPEAL_RE.test(text)) return null;
+  const appeal = extractFirstInstanceAppealDeadline(text, { now });
+  if (!appeal) return null;
+  return {
+    parser: 'model',
+    intent: 'create',
+    drafts: [{
+      title: appeal.title,
+      eventType: appeal.eventType,
+      eventDate: appeal.eventDate,
+      remindBeforeDays: appeal.remindBeforeDays,
+      notes: `${appeal.notes}；原话：${text}`
+    }]
+  };
+}
+
 function readDeadlinePlan(value: unknown, source: string, now: Date): DeadlineParseResult {
   const raw = asRecord(value);
   const parser = 'model' as const;
@@ -259,6 +279,8 @@ function readDeadlinePlan(value: unknown, source: string, now: Date): DeadlinePa
     });
     if (drafts.length) return { parser, drafts, intent: 'create' };
   }
+  const appealFallback = resolveAppealFallback(source, now);
+  if (appealFallback) return appealFallback;
   return { parser, drafts: [], intent: 'clarify', message: '请补充明确日期，涉及改期请同时说明原节点。' };
 }
 
@@ -330,6 +352,8 @@ export async function parseDeadlineCommand(input: string): Promise<DeadlineParse
     return readDeadlinePlan(result.deadline, text, now);
   } catch (err) {
     console.warn('[commandRouter] parseDeadlineCommand unavailable:', err instanceof Error ? err.message : String(err));
+    const appealFallback = resolveAppealFallback(text, new Date());
+    if (appealFallback) return appealFallback;
     return { parser: 'model', drafts: [], intent: 'clarify', message: '自动识别暂不可用。可手动添加，或在原节点办理改期和取消。' };
   }
 }
