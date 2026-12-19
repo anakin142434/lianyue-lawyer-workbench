@@ -844,7 +844,13 @@ export const App: React.FC = () => {
         if (dl?.drafts?.length) {
           notify(`已识别 ${dl.drafts.length} 条待办草稿，请在「待办与日志」核对并点击确认写入`);
         } else if (dl?.intent === 'clarify') {
-          notify(dl.message || '请补充明确日期，已在「待办与日志」打开新增表单');
+          notify(
+            dl.message?.includes('二审/终审/再审')
+              ? '检测到二审/终审/再审判决，已拦截自动生成上诉期'
+              : dl.message?.includes('收到/送达判决书')
+                ? '请在「待办与日志」先确认实际收到判决书日期（勿填落款日期）'
+                : '已在「待办与日志」打开新增表单，请补充明确日期'
+          );
         } else if (dl?.intent === 'cancel') {
           notify('已切换到「待办与日志」，请在对应事项上确认取消');
         } else if (dl?.intent === 'reschedule') {

@@ -19,6 +19,29 @@ interface DeadlinesPanelProps {
   onDataChanged?: () => void;
 }
 
+interface ManualDraftState {
+  title: string;
+  eventType: string;
+  eventDate: string;
+  eventTime: string;
+  appealReceiptDate?: string;
+  appealCriminal?: boolean;
+  appealDirectDate?: boolean;
+}
+
+function todayLocalIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function addCalendarDays(isoDate: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return '';
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
 export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
   caseId,
   onNotify,
@@ -42,7 +65,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
     window.requestAnimationFrame(() => bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' }));
   };
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'done'>('all');
-  const [manual, setManual] = useState<{ title: string; eventType: string; eventDate: string; eventTime: string }>();
+  const [manual, setManual] = useState<ManualDraftState>();
   const [confirming, setConfirming] = useState(false);
   const [planNotice, setPlanNotice] = useState('');
   const [parsing, setParsing] = useState(false);
@@ -97,29 +120,50 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
     }
   }, [focusId, deadlines]);
 
-  const applyPlan = async (result: DeadlineParseResult, sourceText = '') => {
+  const applyPlan = async (result: DeadlineParseResult, sourceText = '', notifyInline = true) => {
     setDrafts(result.drafts);
     setMove(undefined);
     setPlanNotice(result.message || '');
+    if (result.intent !== 'clarify') {
+      setManual(undefined);
+    }
     if (result.intent === 'cancel') {
       const msg = '请在下方找到原事项，并在该事项上确认取消。';
       setPlanNotice(msg);
-      onNotify(msg);
+      if (notifyInline) onNotify(msg);
       scrollBodyTop();
       return;
     }
     if (result.intent === 'clarify') {
       const msg = result.message || '请补充明确日期，已在下方打开新增表单。';
       setPlanNotice(msg);
-      onNotify(msg);
-      const eventType = /上诉|判决/.test(sourceText)
+      if (notifyInline) onNotify(msg);
+      // 二审/终审/再审判决不自动打开上诉期新增表单，避免误导写入
+      if (msg.includes('二审/终审/再审')) {
+        setManual(undefined);
+        scrollBodyTop();
+        return;
+      }
+      const isAppeal = msg.includes('收到/送达判决书') || /上诉|判决/.test(sourceText);
+      const isCriminal = /刑事/.test(sourceText);
+      const eventType = isAppeal
         ? '上诉'
         : /开庭|庭审/.test(sourceText)
           ? '开庭'
           : /保全|续封|查封/.test(sourceText)
             ? '保全到期'
             : '其他';
-      setManual({ title: sourceText.trim().slice(0, 80), eventType, eventDate: '', eventTime: '' });
+      setManual({
+        title: isAppeal
+          ? `${isCriminal ? '刑事' : ''}一审判决上诉期届满`
+          : sourceText.trim().slice(0, 80),
+        eventType,
+        eventDate: '',
+        eventTime: '',
+        appealReceiptDate: '',
+        appealCriminal: isCriminal,
+        appealDirectDate: false
+      });
       scrollBodyTop();
       return;
     }
@@ -155,7 +199,8 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
       try {
         await applyPlan(
           commandRequest.result ?? await api.parseDeadlineCommand(caseId, commandRequest.text),
-          commandRequest.text
+          commandRequest.text,
+          !commandRequest.result
         );
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -319,21 +364,126 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
           </div>
         )}
 
-        {manual && <form className="rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-2 gap-3 text-xs" onSubmit={(event) => {
-          event.preventDefault();
-          void confirmDraft({ ...manual, title: manual.title.trim(), eventTime: manual.eventTime || undefined });
-        }}>
-          <label>事项名称<input required value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} className="field-control mt-1 w-full" /></label>
-          <label>事项类型<select value={manual.eventType} onChange={(event) => setManual({ ...manual, eventType: event.target.value })} className="select-control mt-1 w-full">
-            {['其他', '开庭', '举证', '上诉', '缴费', '保全到期', '查封续期'].map((type) => <option key={type}>{type}</option>)}
-          </select></label>
-          <label>明确日期<input required type="date" value={manual.eventDate} onChange={(event) => setManual({ ...manual, eventDate: event.target.value })} className="field-control mt-1 w-full" /></label>
-          <label>时间<input type="time" value={manual.eventTime} onChange={(event) => setManual({ ...manual, eventTime: event.target.value })} className="field-control mt-1 w-full" /></label>
-          <div className="col-span-2 flex justify-end gap-2">
-            <button type="button" className="btn-secondary px-3 py-1 cursor-pointer" onClick={() => setManual(undefined)}>放弃</button>
-            <button type="submit" className="brand-primary px-3 py-1 text-white disabled:opacity-50 cursor-pointer" disabled={confirming || !manual.title.trim() || !manual.eventDate}>确认写入</button>
-          </div>
-        </form>}
+        {manual && (() => {
+          const isAppealReceiptMode = manual.eventType === '上诉' && !manual.appealDirectDate;
+          const appealDays = manual.appealCriminal ? 10 : 15;
+          const computedAppealDate = isAppealReceiptMode && manual.appealReceiptDate
+            ? addCalendarDays(manual.appealReceiptDate, appealDays)
+            : '';
+          const effectiveDate = isAppealReceiptMode ? computedAppealDate : manual.eventDate;
+          return (
+            <form
+              className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5 text-xs"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!effectiveDate) return;
+                const draftPayload: NaturalDeadlineDraft = {
+                  title: manual.title.trim(),
+                  eventType: manual.eventType,
+                  eventDate: effectiveDate,
+                  eventTime: manual.eventTime || undefined,
+                  ...(isAppealReceiptMode
+                    ? {
+                        remindBeforeDays: manual.appealCriminal ? [7, 3, 1] : [10, 5, 3, 1],
+                        notes: `${manual.appealCriminal ? '刑事一审判决法定上诉期 10 日（《刑事诉讼法》第 230 条）' : '一审判决法定上诉期 15 日（《民事诉讼法》第 171 条 / 《行政诉讼法》第 85 条）'}；依据律师确认的实际收到/送达判决书日期 ${manual.appealReceiptDate} + ${appealDays} 日计算（非判决书落款日期）`
+                      }
+                    : {})
+                };
+                void confirmDraft(draftPayload);
+              }}
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="min-w-0">事项名称<input required value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} className="field-control mt-1 w-full min-w-0" /></label>
+                <label className="min-w-0">事项类型<select
+                  value={manual.eventType}
+                  onChange={(event) => {
+                    const nextType = event.target.value;
+                    setManual({
+                      ...manual,
+                      eventType: nextType,
+                      ...(nextType === '上诉' ? { appealDirectDate: false, appealReceiptDate: manual.appealReceiptDate || '' } : {})
+                    });
+                  }}
+                  className="select-control mt-1 w-full min-w-0"
+                >
+                  {['其他', '开庭', '举证', '上诉', '缴费', '保全到期', '查封续期'].map((type) => <option key={type}>{type}</option>)}
+                </select></label>
+              </div>
+
+              {isAppealReceiptMode ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                  <div className="font-medium text-amber-950">请确认实际收到/送达判决书日期（勿填落款日期）</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setManual({ ...manual, appealCriminal: false })}
+                      className={`rounded border px-2 py-0.5 text-[11px] cursor-pointer ${!manual.appealCriminal ? 'border-[#e2bdc8] bg-[#f9edf0] font-medium text-[#9f1e3a]' : 'border-slate-200 bg-white text-slate-600'}`}
+                    >
+                      民事/行政一审（+15 日）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManual({ ...manual, appealCriminal: true })}
+                      className={`rounded border px-2 py-0.5 text-[11px] cursor-pointer ${manual.appealCriminal ? 'border-[#e2bdc8] bg-[#f9edf0] font-medium text-[#9f1e3a]' : 'border-slate-200 bg-white text-slate-600'}`}
+                    >
+                      刑事一审（+10 日）
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      required
+                      type="date"
+                      aria-label="实际收到判决书日期"
+                      value={manual.appealReceiptDate || ''}
+                      onChange={(event) => setManual({ ...manual, appealReceiptDate: event.target.value })}
+                      className="field-control min-w-0 flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setManual({ ...manual, appealReceiptDate: todayLocalIso() })}
+                      className="btn-secondary shrink-0 px-2 py-1 text-[11px] cursor-pointer"
+                    >
+                      今天收到
+                    </button>
+                  </div>
+                  {computedAppealDate ? (
+                    <div className="text-[11px] text-amber-900">
+                      预计上诉期届满日：<strong>{computedAppealDate}</strong>（自确认收到日 {manual.appealReceiptDate} 起 +{appealDays} 日）
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-amber-800">请先选择实际收到或电子送达回证上的日期，再计算届满日。</div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setManual({ ...manual, appealDirectDate: true })}
+                    className="text-[11px] text-slate-500 underline cursor-pointer"
+                  >
+                    我已知确切届满日，直接填写
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="min-w-0">明确日期<input required type="date" value={manual.eventDate} onChange={(event) => setManual({ ...manual, eventDate: event.target.value })} className="field-control mt-1 w-full min-w-0" /></label>
+                  <label className="min-w-0">时间<input type="time" value={manual.eventTime} onChange={(event) => setManual({ ...manual, eventTime: event.target.value })} className="field-control mt-1 w-full min-w-0" /></label>
+                  {manual.eventType === '上诉' && (
+                    <button
+                      type="button"
+                      onClick={() => setManual({ ...manual, appealDirectDate: false })}
+                      className="col-span-2 text-left text-[11px] text-slate-500 underline cursor-pointer"
+                    >
+                      改为按实际收到/送达判决书日期计算
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn-secondary px-3 py-1 cursor-pointer" onClick={() => setManual(undefined)}>放弃</button>
+                <button type="submit" className="brand-primary px-3 py-1 text-white disabled:opacity-50 cursor-pointer" disabled={confirming || !manual.title.trim() || !effectiveDate}>确认写入</button>
+              </div>
+            </form>
+          );
+        })()}
 
         {planNotice && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">{planNotice}</p>}
 
@@ -359,6 +509,11 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
               <div key={`${draft.title}-${draft.eventDate}-${index}`} className="rounded-lg border border-slate-200 bg-white p-3">
                 <div className="text-xs font-semibold text-slate-900">{draft.title}</div>
                 <div className="mt-1 text-[11px] text-slate-600">{draft.eventType} · {draft.eventDate}{draft.eventTime ? ` ${draft.eventTime}` : ''}{draft.place ? ` · ${draft.place}` : ''}</div>
+                {/上诉/.test(draft.eventType) && (
+                  <div className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
+                    请确认计算基准日为<strong>实际收到/送达判决书日期</strong>（判决书落款日期往往不是收到日期）
+                  </div>
+                )}
                 {draft.notes && <div className="mt-1 text-[10px] text-slate-400">{draft.notes}</div>}
                 <div className="mt-3 flex justify-end gap-2">
                   <button type="button" onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== index))} className="flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 cursor-pointer"><X className="w-3 h-3" />放弃</button>

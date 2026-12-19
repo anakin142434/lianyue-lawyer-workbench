@@ -142,10 +142,14 @@ function validateDeadlineInput(input: DeadlineInput): void {
   if (input.eventTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.eventTime)) throw new Error('节点时间必须为 HH:MM');
 }
 
-function reminderDays(input: Pick<DeadlineInput, 'eventType' | 'remindBeforeDays'>): number[] {
+function reminderDays(input: { eventType: string; remindBeforeDays?: number[]; title?: string | null; notes?: string | null }): number[] {
   if (input.remindBeforeDays) return Array.from(new Set(input.remindBeforeDays.filter((day) => Number.isInteger(day) && day > 0 && day <= 365))).sort((a, b) => b - a);
   if (/保全|续封/.test(input.eventType)) return [30, 15, 7, 1];
-  if (/上诉/.test(input.eventType)) return [10, 5, 3, 1];
+  if (/上诉/.test(input.eventType)) {
+    if (input.title?.includes('待确认送达日')) return [];
+    if (/刑事/.test(`${input.title || ''} ${input.notes || ''}`)) return [7, 3, 1];
+    return [10, 5, 3, 1];
+  }
   if (/开庭/.test(input.eventType)) return [7, 1];
   return [];
 }

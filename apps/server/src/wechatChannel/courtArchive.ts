@@ -248,6 +248,11 @@ export async function finalizeCourtIntakeBatch(params: {
     );
   }
   if (todoTitles.length) lines.push('', `【已登记待办】${todoTitles.join('；')}`);
+  const unconfirmedAppeals = ready.filter((item) => item.appealDeadline && !item.appealDeadline.receiptDateConfirmed);
+  if (unconfirmedAppeals.length) {
+    const daysHint = unconfirmedAppeals.some((item) => item.appealDeadline?.isCriminal) ? '刑事 10 日 / 民事行政 15 日' : '15 日';
+    lines.push('', `【待确认送达日】检测到一审判决书，请确认您实际收到/送达判决书的日期（落款日期往往不是收到日期），确认后再按 ${daysHint} 设置上诉期届满提醒。`);
+  }
   const settings = getPublicSettings();
   if (!settings.unarchivedFolderConfigured) {
     lines.push('', `【暂存目录】尚未在初始设置中选择，当前使用默认目录：${settings.unarchivedFolderPath}`);
@@ -579,7 +584,7 @@ function moveStandaloneTodosToCase(
           title: item.appealDeadline.title || `一审判决上诉期届满：${caseName}`,
           eventDate: item.appealDeadline.eventDate,
           notes: `微信法院短信归档转入：${item.fileName}${item.appealDeadline.notes ? `；${item.appealDeadline.notes}` : ''}`,
-          operationId: `${dedupeKey}:appeal:${item.appealDeadline.eventDate}:case`
+          operationId: `${dedupeKey}:appeal:${item.appealDeadline.eventDate}:${item.appealDeadline.receiptDateConfirmed ? 'due' : 'confirm'}:case`
         });
       } catch {
         return;

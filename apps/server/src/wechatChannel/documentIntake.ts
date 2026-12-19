@@ -107,6 +107,8 @@ export interface TrackedIntakeAppeal {
   eventDate: string;
   baseDate: string;
   days: number;
+  receiptDateConfirmed?: boolean;
+  isCriminal?: boolean;
   title?: string;
   notes?: string;
 }
@@ -608,14 +610,19 @@ async function writeTodos(
   }
 
   if (appealDeadline) {
+    if (!appealDeadline.receiptDateConfirmed) {
+      outcome.pendingNotes.push(
+        `检测到${appealDeadline.isCriminal ? '刑事' : ''}一审判决书：请确认实际收到/送达判决书的日期（落款日期往往不是收到日期），确认后按 +${appealDeadline.days} 日准确设置上诉期届满日`
+      );
+    }
     outcome.specs.push({
       eventType: '上诉',
       title: appealDeadline.title,
       eventDate: appealDeadline.eventDate,
       remindBeforeDays: appealDeadline.remindBeforeDays,
       notes: `微信下载文书自动登记：${params.fileName}；${appealDeadline.notes}`,
-      operationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}`,
-      caseOperationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}:case`
+      operationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}:${appealDeadline.receiptDateConfirmed ? 'due' : 'confirm'}`,
+      caseOperationId: `${dedupeKey}:appeal:${appealDeadline.eventDate}:${appealDeadline.receiptDateConfirmed ? 'due' : 'confirm'}:case`
     });
   }
 
@@ -646,6 +653,8 @@ async function writeTodos(
         eventDate: appealDeadline.eventDate,
         baseDate: appealDeadline.baseDate,
         days: appealDeadline.days,
+        receiptDateConfirmed: appealDeadline.receiptDateConfirmed,
+        isCriminal: appealDeadline.isCriminal,
         title: appealDeadline.title,
         notes: appealDeadline.notes
       } : null
@@ -695,7 +704,11 @@ async function writeTodos(
           `保全到期 ${spec.eventDate}${spec.propertySummary ? ` · ${spec.propertySummary}` : ''}`
         );
       } else if (spec.eventType === '上诉') {
-        outcome.created.push(`一审判决上诉期届满 ${spec.eventDate}`);
+        outcome.created.push(
+          spec.title.includes('待确认送达日')
+            ? `【待确认送达日】核对一审判决实际收到日期（${spec.eventDate}，未按落款日期起算）`
+            : `一审判决上诉期届满 ${spec.eventDate}（请核实基准日为实际收到日）`
+        );
       } else {
         outcome.created.push(`处理法院文书（${spec.eventDate}）`);
       }
@@ -938,6 +951,8 @@ export async function runDocumentIntake(
                 eventDate: appealDeadline.eventDate,
                 baseDate: appealDeadline.baseDate,
                 days: appealDeadline.days,
+                receiptDateConfirmed: appealDeadline.receiptDateConfirmed,
+                isCriminal: appealDeadline.isCriminal,
                 title: appealDeadline.title,
                 notes: appealDeadline.notes
               }

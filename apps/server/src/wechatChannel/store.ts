@@ -92,6 +92,8 @@ export interface PendingCourtIntakeItem {
     eventDate: string;
     baseDate: string;
     days: number;
+    receiptDateConfirmed?: boolean;
+    isCriminal?: boolean;
     title?: string;
     notes?: string;
   } | null;
