@@ -6,6 +6,19 @@
 
 ---
 
+## v0.146（2026-12-20）— 修复上诉期 6 项实测漏洞并强制确认实际收到判决书日期
+
+- **法律规则与守卫加固（`appealCandidate.ts`、`commandRouter.ts`、`workflowService.ts`、`SKILL.md`）**：
+  - 案号归一化放行数字/空白法院代字（修复 `粤03民终83号` / `粤 03 民终 83 号` / `粤03民再12号` 漏拦），补充 `本院二审/二审审理/不得上诉/维持原判` 拦截；
+  - 严格限定 `extractExplicitReceiptDate` 仅绑定判决书收到/送达语境，杜绝将「收到起诉状」日期或落款/宣判日误当送达日；
+  - **强制确认收到判决书日期**：无明确收到/送达日时一律返回 `clarify`（微信/跨案投递改为生成当天 `【待确认送达日】` 提醒），严禁按落款日期或假定今天计算届满日；
+  - `commandRouter.ts` 在 `create` 分支增加确定性终审与收到日守卫，口语「今天拿到一审判决书了」提升至待办核对，`parseDshJsonObject` 改配平提取首 JSON 对象；
+  - `workflowService.ts` 区分刑事 10 日 `[7, 3, 1]`、民事/行政 15 日 `[10, 5, 3, 1]`、`待确认送达日` 为 `[]`。
+- **前端体验与样式修复（`DeadlinesPanel.tsx`、`App.tsx`、`styles.css`）**：
+  - 新增「实际收到/送达判决书日期（勿填落款日期）」确认计算器（民/行 +15、刑 +10、`今天收到`、实时计算预览），未选日期禁用 `确认写入`；上诉草稿卡增加核对提示；非 `clarify` 自动关闭旧表单并去重 toast；
+  - `.field-control` / `.select-control` 补充默认内边距 `0.375rem 0.625rem` 并消除聚焦双层红 `outline`。
+- **验证**：全量 `598+118+4+140+1` 通过，二次修复后 `server`/`web` 构建（`assets/index-DOI1sC5R.js`）与定向/Web 测试通过，3090 重启核验零解析报错；真实 `qwen3.8-flash` 探针矩阵与三栏展开 Playwright 截图（`1440×900` & `1280×800`）全部核验通过。详见 [v0.146 交接](docs/handover/HANDOVER_v0.146.md)。
+
 ## v0.145（2026-12-19）— 修复单案聊天新增待办静默无反馈并新增一审判决上诉期提醒
 
 - **根因修复（消除“没有下文”）**：`apps/web/src/App.tsx` 在 `route.kind === 'deadline'` 切换页签时补全即时 toast 提示；`apps/web/src/components/DeadlinesPanel.tsx` 新增 `bodyRef` 自动平滑滚动至顶部，且在 `intent: 'clarify'` 时发 toast 并自动打开预填类型/标题的手动新增表单。

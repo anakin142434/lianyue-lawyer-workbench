@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.145`**（修复单案聊天新增待办静默无反馈并支持一审判决法定上诉期自动提醒） · 累计迭代：**145 个版本**（`v0.1` → `v0.145`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.146`**（修复上诉期 6 项实测漏洞并强制确认实际收到判决书日期） · 累计迭代：**146 个版本**（`v0.1` → `v0.146`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.146` | 2026-12-20 | 修复 v0.145 实测暴露的 `粤03民终` 漏拦、「收到起诉状」错算送达日、LLM 终审绕过、刑事提醒天数与 JSON 尾随报错，强制确认实际收到判决书日期（勿填落款日期）并新增确认计算器，补齐 `.field-control` 内边距与去双层红框；`598+118+4+140+1`、真实模型矩阵与三栏 Playwright 截图验收通过 | [HANDOVER_v0.146.md](docs/handover/HANDOVER_v0.146.md) |
 | `v0.145` | 2026-12-19 | 修复单案聊天新增待办静默无反馈（补齐切换提示、自动滚顶与 `clarify` 自动展开表单），并全链路新增一审判决法定上诉期提醒（民事/行政 +15 日、刑事 +10 日、排除二审/终审，保全到期仍严禁推算）；`597+118+4+140+1` 通过并重启 3090 实测路由接口返回 `2027-01-03` | [HANDOVER_v0.145.md](docs/handover/HANDOVER_v0.145.md) |
 | `v0.144` | 2026-12-19 | 移除首页「记录工作日志」输入框聚焦时的双层红色边框，保留柔和浅色边框与白底过渡；Web 构建与 118/118 通过，Playwright 聚焦截图核验通过 | [HANDOVER_v0.144.md](docs/handover/HANDOVER_v0.144.md) |
 | `v0.143` | 2026-12-19 | 优化首页「记录工作日志」Hero 卡片垂直空间分配，编辑框随卡片等高自适应舒展，彻底消除无日志时的中部空白带；Web 构建与 118/118 通过，`1440×900` / `1280×800` 截图核验通过 | [HANDOVER_v0.143.md](docs/handover/HANDOVER_v0.143.md) |
