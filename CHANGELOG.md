@@ -6,6 +6,11 @@
 
 ---
 
+## v0.144（2026-12-19）— 移除首页「记录工作日志」输入框聚焦时的双层红色边框
+
+- `apps/web/src/styles.css` 与 `apps/web/src/components/DailyCaseLog.tsx`：移除外层 `focus-within:border-[#b42343]`，并通过 `.hero-log-textarea` 消除全局 `:focus-visible` 的 `!important` 红色 `outline`，聚焦时仅保留柔和的浅色边框与白底过渡。
+- **验证**：`pnpm --filter @litigation/web build` exit 0（`assets/index-ZC09XWeI.js`），Web 118/118 pass，Playwright 实测聚焦样式与截图通过。详见 [v0.144 交接](docs/handover/HANDOVER_v0.144.md)。
+
 ## v0.143（2026-12-19）— 消除首页「记录工作日志」Hero 卡片中部留白
 
 - `apps/web/src/components/DailyCaseLog.tsx`：`variant="hero"` 模式下将 `justify-between` 改为 `gap-3.5`，编辑容器与 `textarea` 改为 `flex-1` 自适应高度（`min-h-[118px]`），消除当日无日志时的中部空白带，同时在有待归口/日志时自然收紧让位。
