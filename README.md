@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.144`**（移除首页「记录工作日志」输入框聚焦时的双层红色边框） · 累计迭代：**144 个版本**（`v0.1` → `v0.144`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.145`**（修复单案聊天新增待办静默无反馈并支持一审判决法定上诉期自动提醒） · 累计迭代：**145 个版本**（`v0.1` → `v0.145`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.145` | 2026-12-19 | 修复单案聊天新增待办静默无反馈（补齐切换提示、自动滚顶与 `clarify` 自动展开表单），并全链路新增一审判决法定上诉期提醒（民事/行政 +15 日、刑事 +10 日、排除二审/终审，保全到期仍严禁推算）；`597+118+4+140+1` 通过并重启 3090 实测路由接口返回 `2027-01-03` | [HANDOVER_v0.145.md](docs/handover/HANDOVER_v0.145.md) |
 | `v0.144` | 2026-12-19 | 移除首页「记录工作日志」输入框聚焦时的双层红色边框，保留柔和浅色边框与白底过渡；Web 构建与 118/118 通过，Playwright 聚焦截图核验通过 | [HANDOVER_v0.144.md](docs/handover/HANDOVER_v0.144.md) |
 | `v0.143` | 2026-12-19 | 优化首页「记录工作日志」Hero 卡片垂直空间分配，编辑框随卡片等高自适应舒展，彻底消除无日志时的中部空白带；Web 构建与 118/118 通过，`1440×900` / `1280×800` 截图核验通过 | [HANDOVER_v0.143.md](docs/handover/HANDOVER_v0.143.md) |
 | `v0.142` | 2026-12-19 | 工作台首页 V3 重构：保留原版连越律所 Logo，「记录工作日志」置顶为主视觉焦点，「日程与待办」收窄为右侧常驻栏，案件分类数量内嵌至四色标题胶囊并改疏朗 3 列网格；新增独立「日程与团队任务排期」页（人员泳道/本周时间轴/月历视图，下沉导入总控排期，支持拖拽改派与空列自动折叠）；Web 118/118 通过、3090 双页 Playwright 截图验收零报错 | [HANDOVER_v0.142.md](docs/handover/HANDOVER_v0.142.md) |

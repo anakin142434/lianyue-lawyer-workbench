@@ -6,6 +6,12 @@
 
 ---
 
+## v0.145（2026-12-19）— 修复单案聊天新增待办静默无反馈并新增一审判决上诉期提醒
+
+- **根因修复（消除“没有下文”）**：`apps/web/src/App.tsx` 在 `route.kind === 'deadline'` 切换页签时补全即时 toast 提示；`apps/web/src/components/DeadlinesPanel.tsx` 新增 `bodyRef` 自动平滑滚动至顶部，且在 `intent: 'clarify'` 时发 toast 并自动打开预填类型/标题的手动新增表单。
+- **一审判决法定上诉期全链路提醒**：新增 `apps/server/src/appealCandidate.ts`，民事/行政一审判决按收到/送达日 **+15 日**（刑事一审判决 **+10 日**，二审/终审/再审排除；保全到期仍严禁推算）。已接入 `skills/case-command/SKILL.md`、`commandRouter.ts`（含否定语防护）、`workflowService.ts`（`[10, 5, 3, 1]` 提前提醒）、微信文书链路（`store.ts` / `documentIntake.ts` / `courtArchive.ts`）与跨案投递 `intakeEngine.ts`。
+- **验证**：`pnpm build` exit 0（`assets/index-BdPIPLZP.js`）；服务端 597/597（全量 596/597 + 修正新测 `.intake_staging` 后 6/6）、Web 118/118、MCP 4/4、Python 140/140、执行计算表 1/1 通过；3090 已重启并实测 `POST /api/cases/case_cbf6e0d2/route-command` 返回 `eventDate: "2027-01-03"`。详见 [v0.145 交接](docs/handover/HANDOVER_v0.145.md)。
+
 ## v0.144（2026-12-19）— 移除首页「记录工作日志」输入框聚焦时的双层红色边框
 
 - `apps/web/src/styles.css` 与 `apps/web/src/components/DailyCaseLog.tsx`：移除外层 `focus-within:border-[#b42343]`，并通过 `.hero-log-textarea` 消除全局 `:focus-visible` 的 `!important` 红色 `outline`，聚焦时仅保留柔和的浅色边框与白底过渡。
