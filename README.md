@@ -4,10 +4,11 @@
 
 ## 发布记录（Releases）
 
-当前工作区版本：**`v0.141`**（修复同案双传票被误判为「庭审冲突」） · 累计迭代：**141 个版本**（`v0.1` → `v0.141`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
+当前工作区版本：**`v0.142`**（工作台首页 V3 重构与独立「日程与团队任务排期」页） · 累计迭代：**142 个版本**（`v0.1` → `v0.142`） · [GitHub Releases](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/releases) · [完整更新日志](CHANGELOG.md) · [全部提交记录](https://github.com/jvjungo-beep/lianyue-lawyer-workbench/commits/main)
 
 | 版本 | 日期 | 发布内容摘要 | 详细记录 |
 | :--- | :--- | :--- | :--- |
+| `v0.142` | 2026-12-19 | 工作台首页 V3 重构：保留原版连越律所 Logo，「记录工作日志」置顶为主视觉焦点，「日程与待办」收窄为右侧常驻栏，案件分类数量内嵌至四色标题胶囊并改疏朗 3 列网格；新增独立「日程与团队任务排期」页（人员泳道/本周时间轴/月历视图，下沉导入总控排期，支持拖拽改派与空列自动折叠）；Web 118/118 通过、3090 双页 Playwright 截图验收零报错 | [HANDOVER_v0.142.md](docs/handover/HANDOVER_v0.142.md) |
 | `v0.141` | 2026-12-19 | 修复同案两位受托人各收一张传票时被误判为「庭审冲突」：`workflowService.ts` 与首页 `dashboardReview.ts` / `TodayDashboard.tsx` 排除「处理法院文书：开庭传票」类文书办理待办并按「同案 + 同一开庭时间」折叠场次；`workflow.test.js` 8/8、Web 118/118 通过并重启 3090 核验 `conflictDays: 0` | [HANDOVER_v0.141.md](docs/handover/HANDOVER_v0.141.md) |
 | `v0.140` | 2026-12-19 | 修复三栏展开时单案「待办与日志」双栏中待办卡片被右侧按钮挤成竖排与按钮溢出的问题（紧凑双栏改为上下两行 + 按钮自动换行），同步修复日志输入框 placeholder 顶部裁切；Web 构建与 117/117 测试通过并重启 3090 | [HANDOVER_v0.140.md](docs/handover/HANDOVER_v0.140.md) |
 | `v0.139` | 2026-12-19 | 模块 1 微信法院文书归档闭环升级：新增 `courtCaseMatcher.ts` 整批联合多维案件召回（当事人全称/企业字号简称 + 案由 + 目录 + 卷内只读案号核验）并输出编号候选建议；支持回复编号、直接回复案件名及「放到这个项目」指代消解；向微信 `dsh` 主 Agent 注入待归档上下文防止误判；同批传票案号归一化与待办幂等去重；589+117+4+140+1 全测通过并重启 3090 | [HANDOVER_v0.139.md](docs/handover/HANDOVER_v0.139.md) |

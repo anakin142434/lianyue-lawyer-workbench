@@ -6,6 +6,14 @@
 
 ---
 
+## v0.142（2026-12-19）— 工作台首页 V3 重构与独立「日程与团队任务排期」页
+
+- **工作台首页 V3 重构**：保留原版连越律所 Logo；将高频「记录工作日志」置顶为左上主视觉 Hero（`DailyCaseLog.tsx` 新增 `variant="hero"` 与 `⌘/Ctrl+Enter` 提交）；将原 4 块纵向待办与全宽「未来事项」收拢为右侧窄栏「日程与待办」（`近期 / 未来事项 / 未立项` Tab）；低频工具收拢至 `更多工具 ▾`。
+- **案件分类数量内嵌与疏朗卡片**：`CaseCardGrid.tsx` 在标题旁以四色语义胶囊展示各分类实时数量，低频管理入口与承办人筛选收拢至 `管理 ▾`，改为 3 列宽裕卡片网格。
+- **独立「日程与团队任务排期」页**：新增 `TeamSchedulePage.tsx`（首页右上角 `查看详情 →` 进入），下沉 `导入总控排期`，支持 `按人员排布`（含拖拽改派、办结、新增派活、同名去重与空列自动折叠）、`本周时间轴`、`月历视图` 及未来 30 天真实开庭/保全关键节点条。
+- **修正文书角标与关键节点过滤**：`TodayDashboard.tsx` 与 `TeamSchedulePage.tsx` 复用 `isHearingScheduleItem` 排除 `处理法院文书：开庭传票` 误标「开庭」。
+- **验证**：`pnpm --filter @litigation/web build` exit 0（`assets/index-2bLSWa10.js`），Web 全量 118/118 pass，真实 Playwright 双页截图核验零报错。详见 [v0.142 交接](docs/handover/HANDOVER_v0.142.md)。
+
 ## v0.141（2026-12-19）— 修复同案双传票被误判为「庭审冲突」
 
 - **排除文书办理待办误判为庭审**：`apps/server/src/workflowService.ts` 新增 `isHearingScheduleItem`，排除 `eventType='法院文书'` 及标题以 `处理法院文书` 开头的收件待办，避免「处理法院文书：开庭传票」在收件当天进入 `hearingSchedule` 并触发假冲突。
