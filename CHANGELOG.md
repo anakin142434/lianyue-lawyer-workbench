@@ -6,6 +6,12 @@
 
 ---
 
+## v0.141（2026-12-19）— 修复同案双传票被误判为「庭审冲突」
+
+- **排除文书办理待办误判为庭审**：`apps/server/src/workflowService.ts` 新增 `isHearingScheduleItem`，排除 `eventType='法院文书'` 及标题以 `处理法院文书` 开头的收件待办，避免「处理法院文书：开庭传票」在收件当天进入 `hearingSchedule` 并触发假冲突。
+- **按同案同时间折叠庭审场次**：服务端 `workflowService.ts`（`hearingConflictSlotKey`）与前端 `apps/web/src/dashboardReview.ts` / `TodayDashboard.tsx`（`getSameDayHearingConflicts`）将同案且同一有效 `eventTime` 的多份记录折叠为同一场庭审；不同案同日（含 `法庭调查`、`开庭`）或同案不同时间仍正常提醒冲突。
+- **验证**：新增服务端与 Web 回归测试；`workflow.test.js` 8/8、Web 118/118 通过，`server`/`web` 构建 exit 0。详见 [v0.141 交接](docs/handover/HANDOVER_v0.141.md)。
+
 ## v0.140（2026-12-19）— 修复单案「待办与日志」双栏窄宽度下待办卡片挤压错乱与输入框裁切
 
 - **修复待办卡片挤压竖排与按钮溢出**：`apps/web/src/components/DeadlinesPanel.tsx` 在紧凑双栏（`compactColumn`）模式下将待办卡片头部改为上下两行布局（标题与元数据占满全宽，操作按钮组置于下方自动换行），外层增加 `overflow-hidden`。
