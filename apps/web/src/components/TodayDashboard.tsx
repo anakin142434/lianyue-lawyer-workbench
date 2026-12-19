@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CalendarClock, ClipboardList, FileSpreadsheet, FileWarning, FolderSync, Inbox, MessageCircle, RefreshCw, ScanSearch } from 'lucide-react';
 import type { BulkDismissResult, CaseSummary, DashboardData, DeadlineRecord, StandaloneTodoRecord } from '@litigation/shared';
 import { api } from '../api';
-import { getOverduePendingItems, getPendingReviewCases } from '../dashboardReview';
+import { getOverduePendingItems, getPendingReviewCases, getSameDayHearingConflicts } from '../dashboardReview';
 import { filterMainCaseListByStatus } from '../mainCaseList';
 import type { BulkUpdateCaseWorkStatusResult } from '../bulkCaseActions';
 import { BusinessControlSyncModal } from './BusinessControlSyncModal';
@@ -164,13 +164,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   const todayItems = data ? (data.upcomingDeadlines || []).filter((item) => item.eventDate === today) : [];
   const futureItems = data ? (data.upcomingDeadlines || []).filter((item) => item.eventDate > today) : [];
   const backlog = getOverduePendingItems(data?.overdueItems || [], today);
-  const hearingsByDate = new Map<string, DeadlineRecord[]>();
-  for (const item of data?.hearingSchedule || []) {
-    const list = hearingsByDate.get(item.eventDate) || [];
-    list.push(item);
-    hearingsByDate.set(item.eventDate, list);
-  }
-  const sameDay = Array.from(hearingsByDate.values()).filter((list) => list.length > 1 && list[0].eventDate >= today);
+  const sameDay = getSameDayHearingConflicts(data?.hearingSchedule || [], today);
 
   const cards = [
     { label: '在办案件', value: activeCaseCount, icon: CalendarClock, action: () => document.getElementById('workbench-cases')?.scrollIntoView({ behavior: 'smooth' }) },
