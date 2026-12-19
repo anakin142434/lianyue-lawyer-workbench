@@ -6,6 +6,12 @@
 
 ---
 
+## v0.140（2026-12-19）— 修复单案「待办与日志」双栏窄宽度下待办卡片挤压错乱与输入框裁切
+
+- **修复待办卡片挤压竖排与按钮溢出**：`apps/web/src/components/DeadlinesPanel.tsx` 在紧凑双栏（`compactColumn`）模式下将待办卡片头部改为上下两行布局（标题与元数据占满全宽，操作按钮组置于下方自动换行），外层增加 `overflow-hidden`。
+- **修复日志输入框占位裁切**：`apps/web/src/components/CaseLogPanel.tsx` 将办案记录 `textarea` 统一为 `rows={3}` + `leading-5`，日志卡片头部补充 `flex-wrap`。
+- **验证**：`pnpm --filter @litigation/web build` exit 0（`assets/index-D9IIuA3a.js`），Web 全量 117/117 pass，重启 3090 核验通过。详见 [v0.140 交接](docs/handover/HANDOVER_v0.140.md)。
+
 ## v0.139（2026-12-19）— 模块 1 微信法院文书整批多维案件召回、编号确认、上下文联动与同批待办去重
 
 - **整批多维案件召回与候选推荐**：新增 `apps/server/src/wechatChannel/courtCaseMatcher.ts`，合并同一法院短信批次内所有 PDF 的案号（去空白归一化）、当事人全称/企业核心字号简称、案由与法院，先做台账案号与卷内本地只读案号核验（零 OCR/视觉），未精确命中时按多维加权评分输出 Top 5 候选案件与命中理由。
