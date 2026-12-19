@@ -291,7 +291,7 @@ export function CaseLogPanel({
             </label>
             <span className="text-slate-500">记录人：<strong className={`font-medium ${author ? 'text-slate-800' : 'text-amber-700'}`}>{author?.name || '未设置'}</strong></span>
           </div>
-          <textarea aria-label="办案记录内容" rows={compactColumn ? 2 : 3} required maxLength={20000} value={content} disabled={saving} onChange={(event) => setContent(event.target.value)} placeholder="例如：与委托人核对证据清单，补充转账凭证（或从左侧直接拖入待办）" className="field-control w-full px-3 py-2" />
+          <textarea aria-label="办案记录内容" rows={3} required maxLength={20000} value={content} disabled={saving} onChange={(event) => setContent(event.target.value)} placeholder="例如：与委托人核对证据清单，补充转账凭证（或从左侧直接拖入待办）" className="field-control w-full px-3 py-2 leading-5" />
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" disabled={saving || !content.trim() || !date || !author} className="brand-primary cursor-pointer px-3 py-1.5 text-xs text-white disabled:opacity-50">{saving ? '正在保存…' : '保存办案日志'}</button>
             {!author && <span className="text-amber-700">请先在「设置 → 我的署名」中选择记录人</span>}
@@ -364,8 +364,8 @@ export function CaseLogPanel({
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-2 flex-wrap">
                         <time dateTime={entry.date} className="font-medium text-slate-600">{entry.date}</time>
                         <span className="text-slate-400">{entry.authorName || '未署名'}</span>
                         {entry.sourceDeadlineId && (

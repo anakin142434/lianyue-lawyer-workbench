@@ -356,7 +356,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                 setDraggingId(d.id);
               }}
               onDragEnd={() => setDraggingId(null)}
-              className={`rounded-xl bg-white border p-3.5 space-y-2.5 transition-all ${
+              className={`overflow-hidden rounded-xl bg-white border p-3.5 space-y-2.5 transition-all ${
                 draggingId === d.id
                   ? 'border-[#b42343] opacity-55 shadow-md ring-2 ring-[#f4e1e6]'
                   : focusId === d.id
@@ -364,7 +364,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                     : 'border-slate-200 hover:border-slate-300'
               } ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
             >
-              <div className="flex items-start justify-between gap-2.5">
+              <div className={compactColumn ? 'flex flex-col gap-2' : 'flex items-start justify-between gap-2.5'}>
                 <div className="min-w-0 flex-1 flex items-start gap-2">
                   <span
                     className="mt-0.5 shrink-0 text-slate-300 hover:text-[#b42343]"
@@ -375,23 +375,23 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-semibold text-slate-900">{d.title}</span>
-                      <span className={`text-[10px] px-2 py-0.5 rounded ${d.status === 'pending' ? 'bg-amber-100 text-amber-800' : d.status === 'done' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+                      <span className="text-xs font-semibold text-slate-900 break-words leading-5">{d.title}</span>
+                      <span className={`shrink-0 text-[10px] px-2 py-0.5 rounded ${d.status === 'pending' ? 'bg-amber-100 text-amber-800' : d.status === 'done' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
                         {d.status === 'pending' ? '待办' : d.status === 'done' ? '已办结' : '已取消'}
                       </span>
                       {isConverted && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
                           已转日志
                         </span>
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-                      <span>{d.eventType} · {d.eventDate}{d.eventTime ? ` ${d.eventTime}` : ''}{d.place ? ` · ${d.place}` : ''}</span>
-                      {!!d.remindBeforeDays?.length && <span className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">提前 {d.remindBeforeDays.join('、')} 天</span>}
+                      <span className="break-words">{d.eventType} · {d.eventDate}{d.eventTime ? ` ${d.eventTime}` : ''}{d.place ? ` · ${d.place}` : ''}</span>
+                      {!!d.remindBeforeDays?.length && <span className="shrink-0 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">提前 {d.remindBeforeDays.join('、')} 天</span>}
                     </div>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className={compactColumn ? 'flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2' : 'flex shrink-0 flex-wrap items-center justify-end gap-1'}>
                   {onConvertToLog && (
                     <button
                       type="button"
