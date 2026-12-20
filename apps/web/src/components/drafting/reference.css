@@ -108,3 +108,37 @@
 .ps-box pre {
   white-space: pre-wrap;
 }
+.ps-learning {
+  background: white;
+  border: 1px solid #e0e5ed;
+  border-radius: 10px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.ps-learning em {
+  font-size: 11px;
+  font-style: normal;
+  padding: 2px 5px;
+  background: #f8e9ee;
+  color: #8a1d3b;
+  border-radius: 4px;
+  margin: 0 6px;
+}
+.ps-learning .ps-scroll label {
+  line-height: 1.75;
+  margin: 9px 0;
+}
+.ps-learning input {
+  accent-color: #941f40;
+}
+.ps-learning [role='status'] {
+  color: #18624a;
+}
+.tc button.ps-learn,
+.letter-work button.ps-learn {
+  width: 100%;
+  justify-content: center;
+  color: #8c2340;
+  background: #fff8fa;
+  border: 1px solid #e8d3da;
+}

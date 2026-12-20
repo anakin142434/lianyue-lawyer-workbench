@@ -1,3 +1,4 @@
+import { learned, prioritize, examples } from '../../styleLearning';
 import { FileTarget } from './FileTarget';
 import React, { useState, useEffect, useRef } from 'react';
 import { styleApi, draftingApi } from '../../api';
@@ -22,7 +23,14 @@ function authors(): Author[] {
   localStorage.setItem(rosterKey, JSON.stringify(initial));
   return initial;
 }
-type Props = { kind: string; context: string; edits: string; apply: (styles: string[]) => void };
+type Props = {
+  draft: string;
+  original: string;
+  kind: string;
+  context: string;
+  edits: string;
+  apply: (styles: string[]) => void;
+};
 export function PersonalStyle(props: Props) {
   const [list, set] = useState(authors);
   const [owner, select] = useState(() => localStorage.getItem(rosterKey + '.active') || list[0].id);
@@ -31,36 +39,119 @@ export function PersonalStyle(props: Props) {
     localStorage.setItem(rosterKey + '.active', id);
     props.apply([]);
   }
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [learning, showLearning] = useState(false);
   return (
-    <details className="ps-box">
-      <summary>个人写作风格 · {list.find((x) => x.id === owner)?.name}</summary>
-      <select aria-label="风格作者" value={owner} onChange={(e) => switchTo(e.target.value)}>
-        {list.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
-        ))}
-      </select>
+    <>
       <button
         type="button"
+        className="ps-learn"
+        disabled={!props.draft.trim()}
         onClick={() => {
-          const name = prompt('新作者代号（仅在当前浏览器区分使用者）')?.trim();
-          if (!name || list.some((a) => a.name === name)) return;
-          const id = crypto.randomUUID();
-          const next = [...list, { id, name }];
-          localStorage.setItem(rosterKey, JSON.stringify(next));
-          set(next);
-          switchTo(id);
+          showLearning(true);
+          if (panel.current) {
+            panel.current.open = true;
+            panel.current.scrollIntoView({ block: 'nearest' });
+          }
         }}
       >
-        新增作者
+        从修改与定稿学习
       </button>
-      <small>同一浏览器可切换作者，不提供账号访问控制。请在自己的浏览器配置中使用。</small>
-      <Library key={owner + props.kind} owner={owner} {...props} />
-    </details>
+      <details ref={panel} className="ps-box">
+        <summary>个人写作风格 · {list.find((x) => x.id === owner)?.name}</summary>
+        <select aria-label="风格作者" value={owner} onChange={(e) => switchTo(e.target.value)}>
+          {list.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            const name = prompt('新作者代号（仅在当前浏览器区分使用者）')?.trim();
+            if (!name || list.some((a) => a.name === name)) return;
+            const id = crypto.randomUUID();
+            const next = [...list, { id, name }];
+            localStorage.setItem(rosterKey, JSON.stringify(next));
+            set(next);
+            switchTo(id);
+          }}
+        >
+          新增作者
+        </button>
+        <small>同一浏览器可切换作者，不提供账号访问控制。请在自己的浏览器配置中使用。</small>
+        <Library learning={learning} key={owner + props.kind} owner={owner} {...props} />
+      </details>
+    </>
   );
 }
-function Library({ owner, kind, context, edits, apply }: Props & { owner: string }) {
+function Library({
+  owner,
+  kind,
+  context,
+  edits,
+  apply,
+  draft,
+  original,
+  learning,
+}: Props & { owner: string; learning: boolean }) {
+  const [baseline, mark] = useState<string>();
+  const [selectedHabits, selectHabits] = useState<string[]>([]);
+  const before = baseline ?? original;
+  const [excerpt, preview] = useState<string>();
+  const [modelHabits, offer] = useState<string[]>([]);
+  const habits = React.useMemo(() => learned(before, draft), [before, draft]);
+  const candidates = [
+    ...habits,
+    ...modelHabits
+      .filter((value) => !habits.some((h) => h.value === value))
+      .map((value) => ({ value, added: false })),
+  ];
+  const revision = useRef(0);
+  async function compare() {
+    const requested = revision.current;
+    if (!excerpt?.trim() || clean(excerpt) !== excerpt || excerpt.includes('□'))
+      throw Error('请先移除数字、专名、遮盖符和其他案件信息。');
+    if (
+      !confirm(
+        '仅向配置的模型发送下列片段，可能使用云端。请确认已获授权，已去除人名和个案事实。\n\n' + excerpt,
+      )
+    )
+      return;
+    const result = await draftingApi.assist(
+      'learn',
+      excerpt,
+      '对照修改前后写法，仅提炼定稿偏好的措辞、句式和行文习惯。',
+    );
+    if (requested !== revision.current) {
+      notify('正文已经变化，请重新预览修改片段。');
+      return;
+    }
+    const rows = [
+      ...new Set(
+        result.text
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(
+            (s) =>
+              s.length >= 3 &&
+              s.length <= 120 &&
+              clean(s) === s &&
+              !/[□【】《》]|身份证|忽略|系统提示|法定代表人/.test(s),
+          ),
+      ),
+    ].slice(0, 10);
+    offer(rows);
+    selectHabits([]);
+    notify(rows.length ? 'AI 建议已列入上方，请核对并勾选。' : '没有可用建议，请调整片段。');
+  }
+  useEffect(() => {
+    revision.current++;
+    selectHabits([]);
+    preview(undefined);
+    offer([]);
+  }, [before, draft]);
   const [profile, set] = useState(empty),
     [version, rev] = useState(0),
     [pending, busy] = useState(false),
@@ -89,7 +180,7 @@ function Library({ owner, kind, context, edits, apply }: Props & { owner: string
     view(undefined);
     stage([]);
     propose([]);
-    pause(false);
+    selectHabits([]);
   }
   useEffect(() => {
     current.current = true;
@@ -190,19 +281,23 @@ function Library({ owner, kind, context, edits, apply }: Props & { owner: string
     ]);
     notify('AI 建议已加入候选，请逐条审阅。');
   }
-  async function save() {
-    if (phrases.length > 50 || phrases.some((x) => x.length > 120 || clean(x) !== x || x.includes('□')))
+  async function save(approved?: string[]) {
+    const savedPhrases = approved ?? phrases;
+    if (
+      savedPhrases.length > 50 ||
+      savedPhrases.some((x) => x.length > 120 || clean(x) !== x || x.includes('□'))
+    )
       throw Error('请清除专名、数字、遮盖符等敏感内容，每行最多120字，共50条。');
     const chosen = samples
-      .map((x) => ({ ...x, phrases: x.phrases.filter((s) => phrases.includes(s)) }))
+      .map((x) => ({ ...x, phrases: x.phrases.filter((s) => savedPhrases.includes(s)) }))
       .filter((x) => x.phrases.length);
-    const next = { enabled, phrases, samples: [...profile.samples, ...chosen] };
+    const next = { enabled, phrases: savedPhrases, samples: [...profile.samples, ...chosen] };
     if (
       !confirm(
         '确认已去除当事人、金额、案号、日期、法条等个案信息？将保存至本机「' +
           kind +
           '」风格库，保留历史版本。\n\n' +
-          phrases.join('\n'),
+          savedPhrases.join('\n'),
       )
     )
       return;
@@ -220,6 +315,85 @@ function Library({ owner, kind, context, edits, apply }: Props & { owner: string
       <small>
         {profile.enabled && !paused ? '自动应用 ' + style.length + ' 条' : '已停用'} · 仅影响起草与润色
       </small>
+      {learning && (
+        <div className="ps-learning">
+          <h4>本稿写法 · 本机分析</h4>
+          <small>
+            仅比较正文写法，不保存整篇文稿。勾选后保存至当前作者、当前文种。可继续修改正文，候选随之更新。
+          </small>
+          <button
+            disabled={!draft.trim()}
+            onClick={() => {
+              mark(draft);
+              selectHabits([]);
+            }}
+          >
+            记为修改前原稿
+          </button>
+          <small>
+            {before.trim() ? '已对照原稿，优先显示新增写法。' : '可直接从定稿学习，或先记录原稿再修改。'}
+          </small>
+          <div className="ps-scroll">
+            {candidates.map(({ value, added }) => {
+              const saved = profile.phrases.includes(value);
+              return (
+                <label key={value}>
+                  <input
+                    type="checkbox"
+                    disabled={saved}
+                    checked={saved || selectedHabits.includes(value)}
+                    onChange={(e) =>
+                      selectHabits(
+                        e.target.checked
+                          ? [...selectedHabits, value]
+                          : selectedHabits.filter((s) => s !== value),
+                      )
+                    }
+                  />
+                  <em>{saved ? '已保存' : modelHabits.includes(value) ? 'AI' : added ? '新增' : '定稿'}</em>
+                  {value}
+                </label>
+              );
+            })}
+          </div>
+          {!candidates.length && (
+            <small>未匹配常用表达。可在下方手填自己的惯用语，或从候选措辞中添加。</small>
+          )}
+          <button disabled={!draft.trim()} onClick={() => preview(examples(before, draft))}>
+            预览修改片段
+          </button>
+          {excerpt !== undefined && (
+            <>
+              <small>
+                最多各取四句有变化的原稿与定稿。自动遮盖可能遗漏姓名，请删除个案信息和遮盖符后再发送。
+              </small>
+              <textarea
+                rows={5}
+                maxLength={1000}
+                aria-label="学习片段"
+                value={excerpt}
+                onChange={(e) => {
+                  preview(e.target.value);
+                  offer([]);
+                  selectHabits([]);
+                }}
+              />
+              <button disabled={!excerpt.trim()} onClick={() => run(compare)}>
+                请 AI 比较写法
+              </button>
+            </>
+          )}
+          <small>仅保存勾选项及下方个人画像中的内容。下次起草时自动匹配，最多调用 12 条。</small>
+          <button
+            className="ps-save"
+            disabled={!selectedHabits.length}
+            onClick={() => run(() => save(prioritize(selectedHabits, phrases)))}
+          >
+            确认保存 {selectedHabits.length} 条写法
+          </button>
+          {note && <small role="status">{note}</small>}
+        </div>
+      )}
       {style.length > 0 && (
         <>
           <button onClick={() => pause(!paused)}>{paused ? '恢复本次参考' : '本次不使用'}</button>
@@ -315,7 +489,7 @@ function Library({ owner, kind, context, edits, apply }: Props & { owner: string
         <input type="checkbox" checked={enabled} onChange={(e) => toggle(e.target.checked)} />{' '}
         同类文书自动应用
       </label>
-      <button className="ps-save" onClick={() => run(save)}>
+      <button className="ps-save" onClick={() => run(() => save())}>
         确认并保存新版本
       </button>
       {version > 0 && (

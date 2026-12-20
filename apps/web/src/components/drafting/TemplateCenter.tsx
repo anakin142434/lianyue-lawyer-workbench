@@ -202,6 +202,9 @@ function Fill({
     [word, show] = useState<File>(),
     [pending, busy] = useState(false),
     [tip, suggest] = useState<Suggestion & { index: number }>();
+  const prose = (v: string[]) =>
+    v.filter((_, i) => /理由|事实|依据|经过|事项|说明/.test(fields[i].label)).join('\n');
+  const [original, remember] = useState('');
   const [target, aim] = useState<{ index: number; from: number; to: number; base: string }>();
   const [instruction, ask] = useState(''),
     [focus, expand] = useState(false);
@@ -241,6 +244,7 @@ function Fill({
       .flat()
       .filter((v) => !v.trim()).length;
   function apply(v: string[], ps: Record<string, string[]>) {
+    if (!original.trim() && prose(v).trim()) remember(prose(v));
     set(v);
     replaceParties(ps);
     confirmScope(false);
@@ -347,6 +351,8 @@ function Fill({
           <h3>材料与参考</h3>
           <PersonalStyle
             kind={item.name}
+            draft={prose(values)}
+            original={original}
             context={item.name + ' ' + values.join(' ')}
             edits={values.filter((_, i) => /理由|事实/.test(fields[i].label)).join('\n')}
             apply={setPersonal}
@@ -507,6 +513,7 @@ function Fill({
                     className="selected"
                     disabled={pending || values[tip.index] !== tip.base}
                     onClick={() => {
+                      if (!original.trim()) remember(prose(values));
                       snapshot('接受修订前');
                       change(tip.index, applySuggestion(values[tip.index], tip));
                     }}

@@ -59,6 +59,7 @@ function Editor({
   const [word, setWord] = useState<File>();
   const [refId, setRefId] = useState(0);
   const [styles, setStyles] = useState<string[]>([]);
+  const [original, remember] = useState('');
   const [personal, setPersonal] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const id = useRef<string>(crypto.randomUUID()),
@@ -155,6 +156,7 @@ function Editor({
     latest.current = next;
     last.current = existing ? next : blankLetter();
     set(next);
+    remember(next.body);
     if (!existing && !next.body && !next.sender && !next.sources.length) last.current = next;
     status(existing ? '已打开 · V' + existing.version : '新草稿');
     setAnalysis('');
@@ -211,6 +213,7 @@ function Editor({
         return;
       }
       if (mode === 'compose') {
+        remember(r.text);
         change({ body: r.text, protectedLines: [] });
         showReview(true);
         return;
@@ -348,6 +351,8 @@ function Editor({
             <PersonalStyle
               key={'personal' + refId}
               kind="律师函"
+              draft={d.body}
+              original={original}
               context={d.facts + ' ' + d.body}
               edits={d.protectedLines.join('\n')}
               apply={setPersonal}
@@ -578,6 +583,7 @@ function Editor({
                       className="lw-primary"
                       disabled={!ready}
                       onClick={() => {
+                        remember(compose(d));
                         change({ body: compose(d) });
                         showReview(true);
                       }}
@@ -637,6 +643,7 @@ function Editor({
                     <div className="lw-row">
                       <button
                         onClick={() => {
+                          if (!original) remember(d.body);
                           edit(applySuggestion(d.body, suggest));
                           ask('');
                         }}
