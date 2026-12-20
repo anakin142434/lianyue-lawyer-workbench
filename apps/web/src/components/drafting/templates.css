@@ -193,3 +193,59 @@
   background: #eff7f4;
   white-space: pre-wrap;
 }
+.tc-fill {
+  grid-template-columns: clamp(320px, 30vw, 465px) minmax(0, 1fr);
+}
+.tc-evidence {
+  overflow-wrap: anywhere;
+}
+.tc-evidence summary {
+  cursor: pointer;
+  color: var(--red);
+  font-weight: 600;
+  margin: 10px 0;
+}
+.tc-evidence fieldset {
+  min-width: 0;
+}
+.tc-evidence textarea,
+.tc-evidence select {
+  width: 100%;
+  border: 1px solid #d8dee6;
+  padding: 8px;
+  border-radius: 8px;
+  margin-top: 9px;
+}
+.tc-evidence pre,
+.tc-files {
+  max-height: 210px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: 13px/1.8 system-ui;
+}
+.tc-actions {
+  display: flex;
+  gap: 10px;
+}
+.tc-actions label,
+.tc-hit {
+  border-radius: 8px;
+  padding: 9px;
+  background: #f1f5f9;
+  cursor: pointer;
+  font-size: 13px;
+}
+.tc-actions label {
+  flex: 1;
+  text-align: center;
+}
+.tc-hit b,
+.tc-hit small {
+  display: block;
+}
+.tc-hit strong {
+  color: #a65012;
+}
+.tc-actions input {
+  display: none;
+}

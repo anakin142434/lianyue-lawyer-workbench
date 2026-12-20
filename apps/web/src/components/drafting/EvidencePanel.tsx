@@ -1,0 +1,381 @@
+import React, { useEffect, useState } from 'react';
+import { draftingApi } from '../../api';
+import { evidence, grouped, rank, roleAt, type Source, type Hit } from '../../templateEvidence';
+import type { fieldsFor } from '../../templateCenter';
+
+type Input = { name: string; docId?: string; file?: File; selected: boolean };
+type Saved = Omit<Hit, 'source' | 'index'> & { key: string; docId: string; text: string };
+export type Memory = { scope: string; entries: Saved[] };
+type Props = {
+  name: string;
+  scope: string;
+  lines: string[];
+  fields: ReturnType<typeof fieldsFor>;
+  values: string[];
+  parties: Record<string, string[]>;
+  memory: Memory;
+  apply: (values: string[], parties: Record<string, string[]>) => void;
+};
+export function EvidencePanel({ name, scope, lines, fields, values, parties, memory, apply }: Props) {
+  const [inputs, setInputs] = useState<Input[]>([]),
+    [manual, write] = useState(''),
+    [note, notify] = useState(''),
+    [pending, busy] = useState(false),
+    [sources, load] = useState<Source[]>([]),
+    [hits, set] = useState<Hit[]>([]),
+    [picks, pick] = useState<number[]>([]),
+    [reason, show] = useState(''),
+    [instruction, request] = useState(''),
+    [reasonIndex, choose] = useState(fields.findIndex((f) => /理由|事实经过/.test(f.label)));
+  const labels = [...fields.map((f) => f.label), '事实摘录（仅作起草依据）'];
+  const role = (i: number) => (fields[i] ? roleAt(lines[fields[i].row]) : '');
+  const identity = (i: number) => role(i) && /姓名|名称/.test(labels[i]);
+  const key = (i: number) => role(i) + '/' + labels[i];
+  const sorted = [...inputs].sort((a, b) => rank(name, b.name) - rank(name, a.name));
+  const selected = sorted.filter((x) => x.selected);
+  const checked = picks.map((i) => hits[i]);
+  function invalidate() {
+    set([]);
+    pick([]);
+    load([]);
+    show('');
+    notify('');
+  }
+  useEffect(() => {
+    let valid = true;
+    if (scope)
+      draftingApi
+        .list(scope)
+        .then((r) => {
+          if (valid)
+            setInputs((prev) => [
+              ...prev,
+              ...r.docs.map((d) => ({ name: d.name, docId: d.id, selected: false })),
+            ]);
+        })
+        .catch(() => notify('本案目录读取失败，可手动上传。'));
+    return () => {
+      valid = false;
+    };
+  }, [scope]);
+  function add(list: FileList | null) {
+    if (!list) return;
+    const all = Array.from(list),
+      files = all.filter(
+        (f) =>
+          !/(^|\/)[.~]/.test(f.webkitRelativePath || f.name) &&
+          /\.(docx|pdf|txt|md)$/i.test(f.name) &&
+          f.size <= 12 * 1024 * 1024,
+      );
+    invalidate();
+    setInputs((prev) => [
+      ...prev,
+      ...files.map((file) => ({
+        file,
+        name: file.webkitRelativePath || file.name,
+        selected: !file.webkitRelativePath,
+      })),
+    ]);
+    notify(
+      '识别 ' +
+        files.length +
+        ' 份，跳过 ' +
+        (all.length - files.length) +
+        ' 份。文件夹内材料需勾选后才读取。',
+    );
+  }
+  async function run(fn: () => Promise<void>) {
+    busy(true);
+    notify('');
+    try {
+      await fn();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '操作失败');
+    } finally {
+      busy(false);
+    }
+  }
+  function collect() {
+    invalidate();
+    run(async () => {
+      const next: Source[] = [],
+        failed: string[] = [];
+      for (const x of selected) {
+        try {
+          const r = x.docId ? await draftingApi.source(scope, x.docId) : await draftingApi.upload(x.file!);
+          next.push({ name: x.name, text: r.text, docId: x.docId });
+        } catch {
+          failed.push(x.name);
+        }
+      }
+      if (manual.trim()) next.push({ name: '律师输入', text: manual.trim() });
+      load(next);
+      notify(
+        '已读取 ' +
+          next.length +
+          ' 份。' +
+          (failed.length
+            ? '缺少文字层或读取失败：' + failed.join('、') + '。请先单独识别或改用文字材料。'
+            : ''),
+      );
+    });
+  }
+  function extract() {
+    const text = JSON.stringify({
+      文书: name,
+      字段: labels.map((label, index) => ({
+        index,
+        label,
+        context: fields[index]
+          ? lines[fields[index].row]
+          : '提取与本申请相关的事实原句，每条单列，不直接填表',
+      })),
+      材料: sources.map((s, source) => ({ source, text: s.text })),
+    });
+    if (text.length > 50000) return notify('所选内容超过模型输入上限，请减少材料或摘录重点段落。');
+    if (
+      !confirm(
+        '将发送模板字段及以下文字至已配置的文本模型，可能使用云端。请确认已获授权：\n' +
+          sources.map((s) => s.name + '（' + s.text.length + '字）').join('\n'),
+      )
+    )
+      return;
+    run(async () => {
+      set([]);
+      pick([]);
+      show('');
+      const result = await draftingApi.assist('fields', text, '');
+      const found = evidence(result.text, sources, labels);
+      set(found);
+      notify('通过原文匹配 ' + found.length + ' 项。请核对身份、案号和语境，未匹配内容已排除。');
+    });
+  }
+  function reuse() {
+    run(async () => {
+      const next: Source[] = [],
+        rows: Hit[] = [];
+      for (const old of memory.entries) {
+        const i = fields.findIndex((_, i) => key(i) === old.key);
+        if (i < 0 || fields.filter((_, j) => key(j) === old.key).length !== 1) continue;
+        const r = await draftingApi.source(scope, old.docId);
+        if (r.text !== old.text) continue;
+        const source = next.push({ docId: old.docId, text: r.text, name: old.location }) - 1;
+        rows.push({ ...old, index: i, source });
+      }
+      load(next);
+      set(rows);
+      pick([]);
+      show('');
+      notify('重新核对已登记文字后找到 ' + rows.length + ' 项。不同角色或内容变化的材料已跳过。');
+    });
+  }
+  function fill() {
+    const v = [...values],
+      ps = { ...parties };
+    for (const h of checked.filter((h) => h.index < fields.length)) {
+      const i = h.index,
+        row = fields[i].row;
+      if (
+        identity(i) &&
+        (checked.filter((x) => x.index === i).length > 1 ||
+          ps[row] ||
+          /公司|企业|中心|事务所|研究所|协会|医院|学校|合作社|银行|[，,]/.test(h.value))
+      ) {
+        if (fields.some((f, j) => f.row === row && (values[j].trim() || v[j].trim())))
+          return notify('身份段已有手填内容，请先核对；未覆盖。');
+        ps[row] = Array.from(new Set([...(ps[row] || []), h.value]));
+      } else {
+        if (ps[row]) return notify('该身份段已改为整段填写，请只选择完整主体描述。');
+        if (v[i] && v[i] !== h.value)
+          return notify('“' + labels[i] + '”有多个值或已填写。请核对后仅选一个，原稿未改变。');
+        v[i] = h.value;
+      }
+    }
+    for (const h of checked.filter((h) => h.index < fields.length)) {
+      const s = sources[h.source];
+      if (
+        scope &&
+        s.docId &&
+        memory.scope === scope &&
+        /案号|法院全称|姓名|名称|住所地/.test(labels[h.index]) &&
+        !memory.entries.some((e) => e.key === key(h.index) && e.value === h.value && e.text === s.text)
+      ) {
+        memory.entries.push({
+          key: key(h.index),
+          docId: s.docId,
+          text: s.text,
+          value: h.value,
+          quote: h.quote,
+          location: h.location,
+        });
+      }
+    }
+    apply(v, ps);
+    notify('仅模板对应字段已填入，请检查右边模板。已登记案件的通用字段可在本次模板中心内复用。');
+  }
+  function grounds() {
+    if (!confirm('将本次指示及勾选的引文发送至配置的模型，请确认授权。')) return;
+    run(async () => {
+      const r = await draftingApi.assist(
+        'grounds',
+        JSON.stringify({ 文书: name, 段落: labels[reasonIndex], 引文: checked.map((h) => h.quote) }),
+        instruction,
+      );
+      show(r.text);
+    });
+  }
+  return (
+    <details className="tc-evidence" open>
+      <summary>从材料智能填写</summary>
+      <fieldset disabled={pending}>
+        <div className="tc-actions">
+          {['选择文件夹', '上传材料'].map((t, i) => (
+            <label key={t}>
+              {t}
+              <input
+                type="file"
+                multiple
+                hidden
+                {...(!i ? { webkitdirectory: '' } : { accept: '.txt,.md,.docx,.pdf' })}
+                onChange={(e) => {
+                  add(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <small>
+          本案文件自动列出。文件夹含子目录，仅识别文字 PDF、DOCX、MD、TXT，单份 ≤12 MiB。按名称推荐。
+        </small>
+        {inputs.length > 0 && (
+          <>
+            <button
+              onClick={() => {
+                invalidate();
+                setInputs(sorted.map((x) => ({ ...x, selected: !!rank(name, x.name) })));
+              }}
+            >
+              勾选推荐材料
+            </button>
+            <div className="tc-files">
+              {sorted.map((x, i) => (
+                <label key={i}>
+                  <input
+                    type="checkbox"
+                    title={x.name}
+                    checked={x.selected}
+                    onChange={() => {
+                      invalidate();
+                      setInputs(inputs.map((a) => (a === x ? { ...a, selected: !a.selected } : a)));
+                    }}
+                  />
+                  {rank(name, x.name) > 0 ? ' ★ ' : ''}
+                  {x.name}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+        <textarea
+          rows={3}
+          placeholder="也可粘贴案情或材料摘录"
+          value={manual}
+          maxLength={30000}
+          onChange={(e) => {
+            invalidate();
+            write(e.target.value);
+          }}
+        />
+        <button disabled={(!selected.length && !manual.trim()) || selected.length > 12} onClick={collect}>
+          本机读取 · 已选 {selected.length} / 12
+        </button>
+        {scope && memory.scope === scope && memory.entries.length > 0 && (
+          <button onClick={reuse}>复用本案已确认信息</button>
+        )}
+        {sources.map((s, i) => (
+          <details key={i}>
+            <summary>
+              {s.name} · {s.text.length} 字
+            </summary>
+            <pre>{s.text}</pre>
+          </details>
+        ))}
+        {sources.length > 0 && (
+          <button className="selected" onClick={extract}>
+            AI 提取字段
+          </button>
+        )}
+        {grouped(hits).map((h, i) => (
+          <label className="tc-hit" key={i}>
+            <input
+              type="checkbox"
+              checked={picks.includes(i)}
+              onChange={() => {
+                show('');
+                pick(picks.includes(i) ? picks.filter((k) => k !== i) : [...picks, i]);
+              }}
+            />{' '}
+            {role(h.index)} {labels[h.index]} · 第 {h.index + 1} 项<b>{h.value}</b>
+            {h.conflict && h.index < fields.length && <strong>多个值，请核对</strong>}
+            <small>{h.location}</small>「{h.quote}」
+          </label>
+        ))}
+        {!!hits.length && (
+          <>
+            <button disabled={!checked.length} onClick={fill}>
+              核对并填入勾选项
+            </button>
+            {reasonIndex >= 0 && (
+              <>
+                <select
+                  value={reasonIndex}
+                  onChange={(e) => {
+                    choose(+e.target.value);
+                    show('');
+                  }}
+                >
+                  {fields.map(
+                    (f, i) =>
+                      /理由|事实经过/.test(f.label) && (
+                        <option key={i} value={i}>
+                          {f.label}
+                        </option>
+                      ),
+                  )}
+                </select>
+                <textarea
+                  placeholder="律师指示（如撤诉原因）"
+                  value={instruction}
+                  onChange={(e) => {
+                    request(e.target.value);
+                    show('');
+                  }}
+                />
+                <button disabled={!checked.length || !instruction.trim()} onClick={grounds}>
+                  据勾选原文起草理由
+                </button>
+                {reason && (
+                  <>
+                    <pre>{reason}</pre>
+                    <button
+                      onClick={() => {
+                        const v = [...values];
+                        v[reasonIndex] = [v[reasonIndex], reason].filter(Boolean).join('\n');
+                        apply(v, parties);
+                        show('');
+                      }}
+                    >
+                      追加至理由栏
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </fieldset>
+      <p role="status">{pending ? '处理中…' : note}</p>
+    </details>
+  );
+}

@@ -1,3 +1,5 @@
+import { EvidencePanel, type Memory } from './EvidencePanel';
+import { roleAt } from '../../templateEvidence';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, ArrowLeft, Download, Upload, Search } from 'lucide-react';
@@ -17,6 +19,7 @@ const caption = (name: string) =>
       : name;
 type Props = { current: CaseProfile | null; close: () => void };
 export function TemplateCenter({ current, close }: Props) {
+  const memory = React.useRef<Memory>({ scope: current?.caseId || '', entries: [] });
   const [library, set] = useState<Item[]>([]),
     [category, choose] = useState(''),
     [query, search] = useState(''),
@@ -101,7 +104,7 @@ export function TemplateCenter({ current, close }: Props) {
   return createPortal(
     <div role="dialog" aria-label="文书起草" className="tc">
       {form ? (
-        <Fill {...form} current={current} close={() => open(undefined)} />
+        <Fill memory={memory.current} {...form} current={current} close={() => open(undefined)} />
       ) : (
         <>
           <header>
@@ -182,7 +185,13 @@ export function TemplateCenter({ current, close }: Props) {
     document.body,
   );
 }
-function Fill({ item, lines, current, close }: Props & { item: Item; lines: string[] }) {
+function Fill({
+  item,
+  lines,
+  current,
+  close,
+  memory,
+}: Props & { memory: Memory; item: Item; lines: string[] }) {
   const fields = fieldsFor(lines, current);
   const [values, set] = useState(() => fields.map((f) => f.value)),
     [ok, confirmScope] = useState(false),
@@ -192,7 +201,24 @@ function Fill({ item, lines, current, close }: Props & { item: Item; lines: stri
     [tip, suggest] = useState<{ index: number; text: string }>();
   const kind = kindOf(item.name);
   const required = kind !== 'other';
-  const missing = values.filter((x) => !x.trim()).length;
+  const [parties, replaceParties] = useState<Record<string, string[]>>({});
+  const missing =
+    values.filter((x, i) => !parties[fields[i].row] && !x.trim()).length +
+    Object.values(parties)
+      .flat()
+      .filter((v) => !v.trim()).length;
+  function apply(v: string[], ps: Record<string, string[]>) {
+    set(v);
+    replaceParties(ps);
+    confirmScope(false);
+    suggest(undefined);
+  }
+  function identities(row: number, names: string[]) {
+    const next = { ...parties };
+    if (names.length) next[row] = names;
+    else delete next[row];
+    apply(values, next);
+  }
   const change = (i: number, v: string) => {
     set(values.map((x, j) => (i === j ? v : x)));
     confirmScope(false);
@@ -229,7 +255,13 @@ function Fill({ item, lines, current, close }: Props & { item: Item; lines: stri
     busy(true);
     error('');
     try {
-      const file = await api.word(item, values);
+      if (
+        Object.values(parties)
+          .flat()
+          .some((n) => !n.trim())
+      )
+        throw Error('请补齐新增的主体信息。');
+      const file = await api.word(item, values, parties);
       if (edit) show(file);
       else {
         const link = document.createElement('a');
@@ -257,7 +289,10 @@ function Fill({ item, lines, current, close }: Props & { item: Item; lines: stri
         <button
           disabled={pending}
           onClick={() => {
-            if (!values.some(Boolean) || confirm('返回后本次填写不会保留，请先下载需要的草稿。确认返回？'))
+            if (
+              (!values.some(Boolean) && !Object.keys(parties).length) ||
+              confirm('返回后本次填写不会保留，请先下载需要的草稿。确认返回？')
+            )
               close();
           }}
         >
@@ -269,10 +304,22 @@ function Fill({ item, lines, current, close }: Props & { item: Item; lines: stri
       </header>
       <div className="tc-shell tc-fill">
         <aside>
+          <EvidencePanel
+            {...{
+              name: item.name,
+              scope: current?.caseId || '',
+              lines,
+              fields,
+              values,
+              parties,
+              memory,
+              apply,
+            }}
+          />
           <h3>填写前核对</h3>
           <p>{current?.caseName || '临时起草'}</p>
           <p>案号、法院如有预填，请与原件核对。相同字段分别填写。未填内容保留占位符。</p>
-          {required && <p>原样板为自然人格式。单位或多主体请在 Word 排版中调整身份段。</p>}
+          {required && <p>单位或多人请切换整段身份填写，核对角色及证件信息。</p>}
           {kind === 'preserve' && (
             <p>仅限诉中财产保全。逐项核对金额、财产线索和担保。期限须手工确认，排版时删去不适用的措施。</p>
           )}
@@ -302,50 +349,114 @@ function Fill({ item, lines, current, close }: Props & { item: Item; lines: stri
         <main>
           <div className="tc-sheet">
             <small>按原文填写 · 表格按单元格顺序显示 · 最终版式请看 Word</small>
-            {lines.map((line, row) => (
-              <div key={row} className="tc-line">
-                {line.split(/(【[^【】\n]*】)/g).map((part, n) => {
-                  if (n % 2 === 0) return part;
-                  const i = cursor++,
-                    f = fields[i],
-                    long = /理由|事实|依据|经过|事项|财产|说明/.test(f.label);
-                  const props = {
-                    disabled: pending,
-                    'aria-label': f.label + ' ' + (i + 1),
-                    placeholder: f.label,
-                    value: values[i],
-                    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-                      change(i, e.target.value),
-                  };
-                  return long ? (
-                    <div key={i}>
-                      <textarea rows={3} {...props} />
-                      {/理由|事实/.test(f.label) && (
-                        <button disabled={!values[i].trim() || pending} onClick={() => assist(i)}>
-                          AI 润色本段
+            {lines.map((line, row) => {
+              const role = roleAt(line);
+              if (parties[row]) {
+                cursor += fields.filter((f) => f.row === row).length;
+                return (
+                  <div className="tc-line" key={row}>
+                    {parties[row].map((n, j) => (
+                      <div key={j}>
+                        {role} {j + 1} ·{' '}
+                        {/公司|中心|企业|事务所|合作社|研究所|银行|学校|医院|协会|集团|组织/.test(n)
+                          ? '单位（核对名称、信用代码、住所、负责人）'
+                          : '个人或其他主体（请核对类型和身份）'}
+                        <textarea
+                          rows={2}
+                          maxLength={1500}
+                          placeholder="填写本主体完整身份信息，不含角色前缀"
+                          value={n}
+                          onChange={(e) =>
+                            identities(
+                              row,
+                              parties[row].map((v, k) => (j === k ? e.target.value : v)),
+                            )
+                          }
+                        />
+                        <button
+                          onClick={() => {
+                            if (
+                              confirm('移出本稿中的' + role + (j + 1) + '？') &&
+                              confirm('再次确认移出该主体？原材料不变。')
+                            )
+                              identities(
+                                row,
+                                parties[row].filter((_, k) => k !== j),
+                              );
+                          }}
+                        >
+                          移出该主体
                         </button>
-                      )}
-                      {tip?.index === i && (
-                        <div className="tc-tip">
-                          {tip.text}
-                          <button onClick={() => change(i, tip.text)}>采纳</button>
-                          <button onClick={() => suggest(undefined)}>拒绝</button>
-                        </div>
-                      )}
+                      </div>
+                    ))}
+                    <button onClick={() => identities(row, [...parties[row], ''])}>＋ 增加{role}</button>
+                  </div>
+                );
+              }
+              return (
+                <div key={row} className="tc-line">
+                  {role && (
+                    <div>
+                      <button
+                        onClick={() => {
+                          let i = fields.findIndex((f) => f.row === row);
+                          const existing = fields.some((f, k) => f.row === row && values[k]);
+                          identities(row, [
+                            existing
+                              ? line
+                                  .slice(role.length + 1)
+                                  .replace(/【[^】]*】/g, () => values[i++] || '【待核实】')
+                              : '',
+                          ]);
+                        }}
+                      >
+                        单位 / 多主体整段填写
+                      </button>
                     </div>
-                  ) : (
-                    <input
-                      key={i}
-                      {...props}
-                      style={{
-                        width:
-                          Math.max(5, Math.min(36, Math.max(values[i].length, f.label.length) + 2)) + 'em',
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ))}
+                  )}
+                  {line.split(/(【[^【】\n]*】)/g).map((part, n) => {
+                    if (n % 2 === 0) return part;
+                    const i = cursor++,
+                      f = fields[i],
+                      long = /理由|事实|依据|经过|事项|财产|说明/.test(f.label);
+                    const props = {
+                      disabled: pending,
+                      'aria-label': f.label + ' ' + (i + 1),
+                      placeholder: f.label,
+                      value: values[i],
+                      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+                        change(i, e.target.value),
+                    };
+                    return long ? (
+                      <div key={i}>
+                        <textarea rows={3} {...props} />
+                        {/理由|事实/.test(f.label) && (
+                          <button disabled={!values[i].trim() || pending} onClick={() => assist(i)}>
+                            AI 润色本段
+                          </button>
+                        )}
+                        {tip?.index === i && (
+                          <div className="tc-tip">
+                            {tip.text}
+                            <button onClick={() => change(i, tip.text)}>采纳</button>
+                            <button onClick={() => suggest(undefined)}>拒绝</button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <input
+                        key={i}
+                        {...props}
+                        style={{
+                          width:
+                            Math.max(5, Math.min(36, Math.max(values[i].length, f.label.length) + 2)) + 'em',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         </main>
       </div>
