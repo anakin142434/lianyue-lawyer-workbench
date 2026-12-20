@@ -6,6 +6,17 @@
 
 ---
 
+## v0.147（2026-12-20）— 单案工作区 V5 重构与多对话线程支持
+
+- **V5 布局重构（`App.tsx`、`TopBar.tsx`、`CaseContextBar.tsx`、`CaseTodosView.tsx`、`CaseLogsView.tsx`、`CaseInfoPanel.tsx`）**：
+  - 44px 单行 `CaseContextBar` 取代重复案名大标题与旧 `h-12` 页签栏，拆分 4 个独立页签：`办案`（默认，不再展示待办事项）、`待办事项`、`办案日志`、`案情资料`，并常显带文字的 `目录` / `原件预览` 开关；
+  - 新增可拖拽分隔条与 `localStorage` 按页签记忆三栏开关与宽度（`FolderTree` / `PreviewPane` 支持受控宽度与一键折叠/关闭）；
+  - AI 副驾驶固定居于正中 C 位：`办案` 为「目录｜AI｜预览」，`办案日志` 为「日志时间线｜AI｜预览」；`待办事项` 与 `案情资料` 默认收起右栏预览以释放宽屏空间，100% 保留 v0.146 上诉期确认计算器与跨案硬隔离审批卡。
+- **单案多对话线程（`db.ts`、`dshBridge.ts`、`routes/system.ts`、`ChatThreadBar.tsx`、`ChatWorkspace.tsx`）**：
+  - 增量建表 `chat_threads` 与 `chat_messages.thread_id`，向后兼容存量 `NULL` 消息聚合为 `default` 历史对话；`dsh` 按 `threadId` 独立隔离 `sessionId`；
+  - AI 副驾驶头部新增无损 `+ 新对话`、`历史 (N) ▾` 下拉切换、长对话提醒条，以及收进 `⋯` 菜单且须二次确认的清空/删除。
+- **验证**：`pnpm build && pnpm test:all` 全绿（服务端 `600/600`、Web `118/118`、MCP `4/4`、Python `140/140`、执行计算 `1/1`）；二次细节打磨后 `web` 构建（`assets/index-BowdF0Gt.js`）与 `118/118` 通过，3090 重启核验 `/api/health` 与 4 页签 Playwright 只读截图零报错。详见 [v0.147 交接](docs/handover/HANDOVER_v0.147.md)。
+
 ## v0.146（2026-12-20）— 修复上诉期 6 项实测漏洞并强制确认实际收到判决书日期
 
 - **法律规则与守卫加固（`appealCandidate.ts`、`commandRouter.ts`、`workflowService.ts`、`SKILL.md`）**：
