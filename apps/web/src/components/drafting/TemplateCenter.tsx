@@ -1,3 +1,5 @@
+import { DraftAudit } from './DraftAudit';
+import { paragraphs } from '../../draftAudit';
 import { BatchWorkspace } from './BatchWorkspace';
 import type { BatchDoc } from '../../draftBatch';
 import { Compare, Presets } from './Revision';
@@ -30,6 +32,27 @@ export function TemplateCenter({ current, close }: Props) {
   return <ScopedTemplates key={current?.caseId || ''} current={current} close={close} />;
 }
 function ScopedTemplates({ current, close }: Props) {
+  const storageKey = 'drafting.favoriteTemplates.v1';
+  const [onlyStars, filterStars] = useState(false);
+  const [stars, updateStars] = useState<string[]>(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      return Array.isArray(ids) ? ids : [];
+    } catch {
+      return [];
+    }
+  });
+  function star(i: Item) {
+    const saved = stars.includes(i.id);
+    if (saved && (!confirm('取消收藏「' + i.name + '」？模板仍保留。') || !confirm('确认取消收藏？'))) return;
+    const next = saved ? stars.filter((id) => id !== i.id) : [...stars, i.id];
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      updateStars(next);
+    } catch {
+      notify('无法保存收藏，请检查浏览器存储。');
+    }
+  }
   const [batch, begin] = useState(false);
   const memory = React.useRef<Memory>({ scope: current?.caseId || '', entries: [] });
   const [library, set] = useState<Item[]>([]),
@@ -100,18 +123,29 @@ function ScopedTemplates({ current, close }: Props) {
   if (letter) return <LetterWorkspace current={current} close={() => openLetter(false)} />;
   const items = library.filter(
     (i) =>
+      (!onlyStars || stars.includes(i.id)) &&
       (!category || category === i.category) &&
       [caption(i.name), i.name, i.category].join(' ').includes(query.trim()),
   );
   const categories = [...new Set(library.map((i) => i.category))];
   const card = (i: Item) => (
-    <button key={i.id} className="tc-card" disabled={pending} onClick={() => select(i)}>
-      <FileText />
-      <b>{caption(i.name)}</b>
-      <small>
-        {i.category} · {i.count} 个填空
-      </small>
-    </button>
+    <div key={i.id} className="tc-fav-card">
+      <button className="tc-card" disabled={pending} onClick={() => select(i)}>
+        <FileText />
+        <b>{caption(i.name)}</b>
+        <small>
+          {i.category} · {i.count} 个填空
+        </small>
+      </button>
+      <button
+        className="tc-star"
+        aria-label={'收藏 ' + i.name}
+        aria-pressed={stars.includes(i.id)}
+        onClick={() => star(i)}
+      >
+        {stars.includes(i.id) ? '★' : '☆'}
+      </button>
+    </div>
   );
   return createPortal(
     <div role="dialog" onDragOver={guardFileDrop} onDrop={guardFileDrop} aria-label="文书起草" className="tc">
@@ -156,9 +190,26 @@ function ScopedTemplates({ current, close }: Props) {
           </header>
           <div className="tc-shell">
             <aside>
+              <button
+                className={onlyStars ? 'selected' : ''}
+                onClick={() => {
+                  filterStars(!onlyStars);
+                  choose('');
+                  search('');
+                }}
+              >
+                ★ 我的收藏 <small>{library.filter((i) => stars.includes(i.id)).length}</small>
+              </button>
               <h3>模板分类</h3>
               {['', ...categories].map((c) => (
-                <button key={c} className={category === c ? 'selected' : ''} onClick={() => choose(c)}>
+                <button
+                  key={c}
+                  className={category === c ? 'selected' : ''}
+                  onClick={() => {
+                    filterStars(false);
+                    choose(c);
+                  }}
+                >
                   {c || '全部模板'}
                   <small>{library.filter((i) => !c || i.category === c).length}</small>
                 </button>
@@ -187,7 +238,7 @@ function ScopedTemplates({ current, close }: Props) {
               </div>
               <small>支持带【字段名】或【　】的空白 DOCX，单份不超过 8 MiB。导入前可修改右侧分类名称。</small>
               {(pending || note) && <p role="status">{pending ? '正在读取模板…' : note}</p>}
-              {!query && !category && (
+              {!onlyStars && !query && !category && (
                 <>
                   <h3>常用文书</h3>
                   <div className="tc-cards">
@@ -201,7 +252,7 @@ function ScopedTemplates({ current, close }: Props) {
                 </>
               )}
               <h3>
-                {category || '模板库'} · {items.length}
+                {onlyStars ? '我的收藏' : category || '模板库'} · {items.length}
               </h3>
               <div className="tc-cards">{items.map(card)}</div>
               {!items.length && <p>没有匹配模板，请调整搜索条件或导入空白文书。</p>}
@@ -246,6 +297,7 @@ function Fill({
   const [versions, saveVersions] = useState<
     { values: string[]; parties: Record<string, string[]>; label: string }[]
   >([]);
+  const sheet = React.useRef<HTMLDivElement>(null);
   const panel = React.useRef<HTMLElement>(null);
   function snapshot(label: string) {
     saveVersions((prev) =>
@@ -434,7 +486,7 @@ function Fill({
             <small>{values.join('').length} 字已填</small>
             <button onClick={() => expand(!focus)}>{focus ? '返回三栏' : '专注编辑'}</button>
           </div>
-          <div className="tc-sheet">
+          <div ref={sheet} className="tc-sheet">
             <small>按原文填写 · 表格按单元格顺序显示 · 最终版式请看 Word</small>
             {lines.map((line, row) => {
               const role = roleAt(line);
@@ -594,6 +646,19 @@ function Fill({
             <p>在正文的长文本框中选中文字，点击下方「AI 修订」。未选文字时修订整段。</p>
           )}
           {err && <p role="alert">{err}</p>}
+          <DraftAudit
+            lines={paragraphs(lines, values, parties)}
+            disabled={pending || !!tip}
+            layoutLocked={required && !ok}
+            word={() => api.word(item, values, parties)}
+            locate={({ index }) => {
+              const node = sheet.current?.querySelectorAll<HTMLElement>('.tc-line')[index];
+              if (!node) return;
+              node.scrollIntoView({ block: 'center' });
+              node.classList.add('audit-target');
+              setTimeout(() => node.classList.remove('audit-target'), 2400);
+            }}
+          />
           <details className="rev-history" open={versions.length > 0}>
             <summary>本次版本 · {versions.length}</summary>
             <small>仅保留最近 20 份填写内容，退出后清空。恢复前自动留版。</small>

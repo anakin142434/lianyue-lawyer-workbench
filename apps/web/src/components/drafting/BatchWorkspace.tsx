@@ -1,3 +1,6 @@
+import JSZip from 'jszip';
+import { archiveName } from '../../draftAudit';
+import { inspectWord } from './DraftAudit';
 import React, { useState, useEffect } from 'react';
 import { templateCenter as api } from '../../api';
 import type { Item } from '../../api/templateCenter';
@@ -98,6 +101,36 @@ export function BatchWorkspace({ library, current, close, editor }: Props) {
   }
   const rows = compareDocs(docs);
   const warnings = rows.filter((r) => r.warning).length;
+  async function bundle() {
+    busy(true);
+    notify('正在本机检查并打包…');
+    try {
+      const zip = new JSZip();
+      const notes: string[] = [];
+      for (const [i, file] of files.entries()) {
+        if (typeof file === 'string') throw Error('存在未生成文书，请先重新生成。');
+        const issues = await inspectWord(file);
+        const name = archiveName(file.name, i);
+        if (issues.length) notes.push(name + '：' + issues.join('、'));
+        zip.file(name, file);
+      }
+      if (notes.length && !confirm('排版提示（请逐份核对）\n' + notes.join('\n') + '\n继续打包内部草稿？')) {
+        notify('已取消打包。');
+        return;
+      }
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      a.download = '本案内部草稿-' + Date.now() + '.zip';
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      notify('已请求下载 ' + files.length + ' 份内部草稿，请核对下载目录。');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '打包失败，可逐份下载。');
+    } finally {
+      busy(false);
+    }
+  }
   async function generate() {
     if (
       !confirm(
@@ -123,7 +156,7 @@ export function BatchWorkspace({ library, current, close, editor }: Props) {
         out.filter((f) => typeof f !== 'string').length +
         ' / ' +
         docs.length +
-        ' 份。请逐份下载，离开后不保留。',
+        ' 份。可逐份下载或在全部成功后打包，离开后不保留。',
     );
     busy(false);
   }
@@ -200,6 +233,11 @@ export function BatchWorkspace({ library, current, close, editor }: Props) {
                 >
                   生成全部内部草稿
                 </button>
+                {files.length === docs.length && files.every((f) => typeof f !== 'string') && (
+                  <button disabled={pending} onClick={bundle}>
+                    检查并打包下载 ZIP
+                  </button>
+                )}
               </div>
               <p>
                 先编辑一份，返回后可将案号、法院全称及同角色姓名或名称补入其他空白处。请逐份编辑并核对。再次编辑会重置本组下载链接。

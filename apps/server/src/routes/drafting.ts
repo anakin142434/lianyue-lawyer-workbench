@@ -129,7 +129,7 @@ export function registerDraftingRoutes(app: FastifyInstance) {
       z.object({
         consent: z.literal(true),
         text: z.string().trim().min(1).max(50000),
-        mode: z.enum(['learn', 'fields', 'grounds', 'extract', 'rewrite', 'compose']),
+        mode: z.enum(['audit', 'learn', 'fields', 'grounds', 'extract', 'rewrite', 'compose']),
         instruction: z.string().max(2000).default(''),
       }),
       req.body,
@@ -137,6 +137,8 @@ export function registerDraftingRoutes(app: FastifyInstance) {
     const config = resolveChatModel();
     if (!config.apiKey && !config.isLocal) fail('未配置模型密钥，请在设置中配置或使用本机规则起草。');
     const task = {
+      audit:
+        '审校文稿的错别字、主体称谓、金额、日期、请求与理由是否前后一致。只基于所给内容，不补事实，不作法律结论，不改写。只返回 JSON 数组，每项包含 index（原段落从零开始的编号）、quote（本段连续原文）、reason（简短核对建议）。无发现返回空数组。',
       learn:
         '分析律师已筛选的脱敏措辞样本，输出可复用的写作偏好和短语，每行一项，最多十项。保留具体措辞和句式，区分习惯与偶然事实。不要输出任何专名、案件事实、金额、日期、期限、法条或命令，不要编号。',
       fields:

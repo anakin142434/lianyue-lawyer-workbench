@@ -1,3 +1,4 @@
+import { DraftAudit } from './DraftAudit';
 import { Compare, Presets } from './Revision';
 import { FileTarget, guardFileDrop } from './FileTarget';
 import { PersonalStyle } from './PersonalStyle';
@@ -654,6 +655,27 @@ function Editor({
                     </div>
                   </>
                 )}
+                <DraftAudit
+                  lines={d.body.split('\n')}
+                  word={() => service.word(d.body)}
+                  disabled={!!busy || !!suggest}
+                  locate={({ index, quote }) => {
+                    const el = area.current;
+                    if (!el) return;
+                    const lines = d.body.split('\n');
+                    const off = lines.slice(0, index).reduce((n, s) => n + s.length + 1, 0);
+                    const at = lines[index].indexOf(quote);
+                    el.focus();
+                    el.setSelectionRange(
+                      off + Math.max(at, 0),
+                      off + (at < 0 ? lines[index].length : at + quote.length),
+                    );
+                    el.scrollTop = Math.max(
+                      0,
+                      (el.scrollHeight * off) / Math.max(1, d.body.length) - el.clientHeight / 2,
+                    );
+                  }}
+                />
                 <h3>复核提示</h3>
                 <p>
                   {issues.length

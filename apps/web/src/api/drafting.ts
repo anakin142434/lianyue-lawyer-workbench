@@ -26,7 +26,7 @@ export const draftingApi = {
     return req<{ text: string }>(base + 'upload', { method: 'POST', body });
   },
   assist: (
-    mode: 'learn' | 'compose' | 'fields' | 'grounds' | 'extract' | 'rewrite',
+    mode: 'audit' | 'learn' | 'compose' | 'fields' | 'grounds' | 'extract' | 'rewrite',
     text: string,
     instruction: string,
     styles: string[] = [],
