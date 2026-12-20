@@ -1,3 +1,4 @@
+import { registerTemplateCenter } from '../modules/drafting/templateRoutes.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import fs from 'node:fs';
@@ -56,6 +57,7 @@ function excerpt(pages: { pageNumber: number; text: string }[]) {
   return full.length > 25000 ? full.slice(0, 24900) + '\n〔仅展示前段，须核对原件〕' : full;
 }
 export function registerDraftingRoutes(app: FastifyInstance) {
+  registerTemplateCenter(app);
   const base = '/api/drafting/';
   app.post(base + 'list', async (req) => {
     const id = checked(z.object({ scope }), req.body).scope;
