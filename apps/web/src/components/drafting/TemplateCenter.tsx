@@ -312,7 +312,7 @@ function Fill({
               suggest(undefined);
             }}
           />
-          <EvidencePanel
+          <EvidencePanel key={JSON.stringify([item.id,current?.caseId])}
             styles={[...styles, ...personal]}
             {...{
               name: item.name,

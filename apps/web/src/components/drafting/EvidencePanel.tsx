@@ -1,10 +1,12 @@
 import { FileTarget } from './FileTarget';
 import React, { useEffect, useState } from 'react';
 import { draftingApi } from '../../api';
-import { evidence, grouped, rank, roleAt, type Source, type Hit } from '../../templateEvidence';
+import { evidence, rank, roleAt, type Source, type Hit } from '../../templateEvidence';
 import type { fieldsFor } from '../../templateCenter';
 
-type Input = { name: string; docId?: string; file?: File; selected: boolean };
+import { categories, category } from '../../evidenceReview';
+import { EvidenceReview } from './EvidenceReview';
+type Input = { kind?: string; name: string; docId?: string; file?: File; selected: boolean };
 type Saved = Omit<Hit, 'source' | 'index'> & { key: string; docId: string; text: string };
 export type Memory = { scope: string; entries: Saved[] };
 type Props = {
@@ -19,7 +21,10 @@ type Props = {
   apply: (values: string[], parties: Record<string, string[]>) => void;
 };
 export function EvidencePanel({ styles, name, scope, lines, fields, values, parties, memory, apply }: Props) {
-  const [inputs, setInputs] = useState<Input[]>([]),
+  const [ready, reviewed] = useState(false),
+    [kind, filterKind] = useState(''),
+    [errors, failedFiles] = useState<string[]>([]),
+    [inputs, setInputs] = useState<Input[]>([]),
     [manual, write] = useState(''),
     [note, notify] = useState(''),
     [pending, busy] = useState(false),
@@ -37,6 +42,8 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
   const selected = sorted.filter((x) => x.selected);
   const checked = picks.map((i) => hits[i]);
   function invalidate() {
+    failedFiles([]);
+    reviewed(false);
     set([]);
     pick([]);
     load([]);
@@ -70,6 +77,7 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
           f.size <= 12 * 1024 * 1024,
       );
     invalidate();
+    filterKind('');
     setInputs((prev) => [
       ...prev,
       ...files.map((file) => ({
@@ -112,6 +120,7 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
       }
       if (manual.trim()) next.push({ name: '律师输入', text: manual.trim() });
       load(next);
+      failedFiles(failed);
       notify(
         '已读取 ' +
           next.length +
@@ -143,12 +152,14 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
     )
       return;
     run(async () => {
+      reviewed(false);
       set([]);
       pick([]);
       show('');
       const result = await draftingApi.assist('fields', text, '');
       const found = evidence(result.text, sources, labels);
       set(found);
+      reviewed(true);
       notify('通过原文匹配 ' + found.length + ' 项。请核对身份、案号和语境，未匹配内容已排除。');
     });
   }
@@ -166,6 +177,8 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
       }
       load(next);
       set(rows);
+      failedFiles([]);
+      reviewed(true);
       pick([]);
       show('');
       notify('重新核对已登记文字后找到 ' + rows.length + ' 项。不同角色或内容变化的材料已跳过。');
@@ -250,34 +263,57 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
           </FileTarget>
         </div>
         <small>
-          本案文件自动列出。文件夹含子目录，仅识别文字 PDF、DOC（Mac）、DOCX、MD、TXT，单份 ≤12 MiB。按名称推荐。
+          本案文件自动列出。文件夹含子目录，仅识别文字 PDF、DOC（Mac）、DOCX、MD、TXT，单份 ≤12
+          MiB。按名称推荐。
         </small>
         {inputs.length > 0 && (
           <>
             <button
               onClick={() => {
                 invalidate();
+                filterKind('');
                 setInputs(sorted.map((x) => ({ ...x, selected: !!rank(name, x.name) })));
               }}
             >
               勾选推荐材料
             </button>
-            <div className="tc-files">
-              {sorted.map((x, i) => (
-                <label key={i}>
-                  <input
-                    type="checkbox"
-                    title={x.name}
-                    checked={x.selected}
-                    onChange={() => {
-                      invalidate();
-                      setInputs(inputs.map((a) => (a === x ? { ...a, selected: !a.selected } : a)));
-                    }}
-                  />
-                  {rank(name, x.name) > 0 ? ' ★ ' : ''}
-                  {x.name}
-                </label>
+            <select aria-label="筛选材料类别" value={kind} onChange={(e) => filterKind(e.target.value)}>
+              <option value="">全部材料 · 按文件名初分，可调整</option>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
               ))}
+            </select>
+            <div className="tc-files">
+              {sorted.map((x, i) =>
+                !kind || kind === (x.kind ?? category(x.name)) ? (
+                  <div className="ev-file" key={i}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        title={x.name}
+                        checked={x.selected}
+                        onChange={() => {
+                          invalidate();
+                          setInputs(inputs.map((a) => (a === x ? { ...a, selected: !a.selected } : a)));
+                        }}
+                      />
+                      {rank(name, x.name) > 0 ? ' ★ ' : ''}
+                      {x.name}
+                    </label>
+                    <select
+                      aria-label={'调整分类 ' + x.name}
+                      value={x.kind ?? category(x.name)}
+                      onChange={(e) =>
+                        setInputs(inputs.map((a) => (a === x ? { ...a, kind: e.target.value } : a)))
+                      }
+                    >
+                      {categories.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null,
+              )}
             </div>
           </>
         )}
@@ -292,7 +328,7 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
           }}
         />
         <button disabled={(!selected.length && !manual.trim()) || selected.length > 12} onClick={collect}>
-          本机读取 · 已选 {selected.length} / 12
+          本机读取 · 已选 {selected.length} / 12{kind ? '（含隐藏项）' : ''}
         </button>
         {scope && memory.scope === scope && memory.entries.length > 0 && (
           <button onClick={reuse}>复用本案已确认信息</button>
@@ -310,24 +346,25 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
             AI 提取字段
           </button>
         )}
-        {grouped(hits).map((h, i) => (
-          <label className="tc-hit" key={i}>
-            <input
-              type="checkbox"
-              checked={picks.includes(i)}
-              onChange={() => {
-                show('');
-                pick(picks.includes(i) ? picks.filter((k) => k !== i) : [...picks, i]);
-              }}
-            />{' '}
-            {role(h.index)} {labels[h.index]} · 第 {h.index + 1} 项<b>{h.value}</b>
-            {h.conflict && h.index < fields.length && <strong>多个值，请核对</strong>}
-            <small>{h.location}</small>「{h.quote}」
-          </label>
-        ))}
+        {errors.length > 0 && <p role="alert">未纳入核对 · 读取失败或无文字层：{errors.join('、')}</p>}
+        {ready && (
+          <EvidenceReview
+            labels={labels.map((label, i) =>
+              i === fields.length ? label : role(i) + ' ' + label + ' · 第 ' + (i + 1) + ' 项',
+            )}
+            values={fields.map((f, i) => parties[f.row]?.join('、') || values[i] || '')}
+            multiple={(i) => !!identity(i)}
+            whole={fields.map((f) => !!parties[f.row])}
+            {...{ hits, sources, picks }}
+            toggle={(i) => {
+              show('');
+              pick(picks.includes(i) ? picks.filter((k) => k !== i) : [...picks, i]);
+            }}
+          />
+        )}
         {!!hits.length && (
           <>
-            <button disabled={!checked.length} onClick={fill}>
+            <button disabled={!checked.some((h) => h.index < fields.length)} onClick={fill}>
               核对并填入勾选项
             </button>
             {reasonIndex >= 0 && (

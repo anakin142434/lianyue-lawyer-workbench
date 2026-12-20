@@ -249,3 +249,61 @@
 .tc-actions input {
   display: none;
 }
+.ev-file,
+.ev-review header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ev-file label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tc-evidence .ev-file select {
+  width: 98px;
+  flex: none;
+  margin: 3px 0;
+  padding: 4px;
+  font-size: 12px;
+}
+.ev-review {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 14px 0;
+}
+.ev-review small {
+  display: block;
+  color: #526375;
+  margin: 5px 0;
+}
+.ev-review article {
+  padding: 10px 12px;
+  border: 1px solid #dce4ed;
+  border-left: 3px solid #7894ad;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.ev-review header span {
+  flex: none;
+  color: #526375;
+}
+.ev-review [data-state='有差异'] {
+  border-left-color: #b93336;
+  background: #fff6f5;
+}
+.ev-review [data-state='有差异'] span {
+  color: #aa272c;
+}
+.ev-review [data-state='待补充'] {
+  border-left-color: #d79626;
+  background: #fffaf1;
+}
+.ev-review summary {
+  font-size: 12px;
+  margin: 4px 0;
+  color: #315a7e;
+}
+.ev-review label {
+  cursor: pointer;
+}
