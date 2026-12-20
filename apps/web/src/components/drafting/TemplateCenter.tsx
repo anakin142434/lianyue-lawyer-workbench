@@ -1,3 +1,4 @@
+import { FileTarget, guardFileDrop } from './FileTarget';
 import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
 import { EvidencePanel, type Memory } from './EvidencePanel';
@@ -104,7 +105,7 @@ export function TemplateCenter({ current, close }: Props) {
     </button>
   );
   return createPortal(
-    <div role="dialog" aria-label="文书起草" className="tc">
+    <div role="dialog" onDragOver={guardFileDrop} onDrop={guardFileDrop} aria-label="文书起草" className="tc">
       {form ? (
         <Fill memory={memory.current} {...form} current={current} close={() => open(undefined)} />
       ) : (
@@ -143,21 +144,10 @@ export function TemplateCenter({ current, close }: Props) {
                   onChange={(e) => group(e.target.value)}
                   maxLength={80}
                 />
-                <label>
+                <FileTarget title="批量导入" disabled={pending} accept=".docx" maxMiB={8} onFiles={upload}>
                   <Upload />
                   批量导入
-                  <input
-                    hidden
-                    type="file"
-                    multiple
-                    accept=".docx"
-                    disabled={pending}
-                    onChange={(e) => {
-                      upload(Array.from(e.target.files || []));
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                </FileTarget>
               </div>
               <small>支持带【字段名】或【　】的空白 DOCX，单份不超过 8 MiB。导入前可修改右侧分类名称。</small>
               {(pending || note) && <p role="status">{pending ? '正在读取模板…' : note}</p>}

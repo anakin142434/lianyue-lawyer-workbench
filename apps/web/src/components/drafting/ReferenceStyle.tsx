@@ -1,3 +1,4 @@
+import { FileTarget } from './FileTarget';
 import React, { useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { draftingApi } from '../../api';
@@ -35,7 +36,7 @@ export function ReferenceStyle({
     const errors: string[] = [];
     for (const [i, file] of files.entries()) {
       try {
-        if (file.size > 12 * 1024 * 1024 || !/\.(docx|pdf|txt|md)$/i.test(file.name))
+        if (file.size > 12 * 1024 * 1024 || !/\.(docx?|pdf|txt|md)$/i.test(file.name))
           throw Error('格式或大小不支持');
         // Use an anonymous filename even on the local parser.
         const local = new File([file], 'reference.' + file.name.split('.').pop(), { type: file.type });
@@ -55,23 +56,12 @@ export function ReferenceStyle({
   }
   return (
     <div className="ref-style">
-      <label className="ref-control">
-        <BookOpen size={16} /> {busy ? '本机分析中…' : '上传参考模板'}
-        <input
-          type="file"
-          disabled={busy}
-          aria-label="上传参考模板"
-          hidden
-          multiple
-          accept=".docx,.pdf,.txt,.md"
-          onChange={(e) => {
-            void read(Array.from(e.target.files || []));
-            e.target.value = '';
-          }}
-        />
-      </label>
+      <FileTarget className="ref-control" title="上传参考模板" disabled={busy} onFiles={read}>
+        <BookOpen size={16} />
+        {busy ? '本机分析中…' : '上传参考模板'}
+      </FileTarget>
       <small>
-        同类成稿 · 最多 5 份 · DOCX、文字 PDF、TXT、MD。仅参考写法，不作为本案证据。重新上传会替换选项。
+        同类成稿 · 最多 5 份 · DOC（Mac）、DOCX、文字 PDF、TXT、MD。仅参考写法，不作为本案证据。重新上传会替换选项。
       </small>
       {message && <small>{message}</small>}
       {options.length > 0 && (

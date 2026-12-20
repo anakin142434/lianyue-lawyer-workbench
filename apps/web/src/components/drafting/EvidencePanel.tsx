@@ -1,3 +1,4 @@
+import { FileTarget } from './FileTarget';
 import React, { useEffect, useState } from 'react';
 import { draftingApi } from '../../api';
 import { evidence, grouped, rank, roleAt, type Source, type Hit } from '../../templateEvidence';
@@ -59,13 +60,13 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
       valid = false;
     };
   }, [scope]);
-  function add(list: FileList | null) {
+  function add(list: File[]) {
     if (!list) return;
     const all = Array.from(list),
       files = all.filter(
         (f) =>
           !/(^|\/)[.~]/.test(f.webkitRelativePath || f.name) &&
-          /\.(docx|pdf|txt|md)$/i.test(f.name) &&
+          /\.(docx?|pdf|txt|md)$/i.test(f.name) &&
           f.size <= 12 * 1024 * 1024,
       );
     invalidate();
@@ -231,24 +232,25 @@ export function EvidencePanel({ styles, name, scope, lines, fields, values, part
       <summary>从材料智能填写</summary>
       <fieldset disabled={pending}>
         <div className="tc-actions">
-          {['选择文件夹', '上传材料'].map((t, i) => (
-            <label key={t}>
-              {t}
-              <input
-                type="file"
-                multiple
-                hidden
-                {...(!i ? { webkitdirectory: '' } : { accept: '.txt,.md,.docx,.pdf' })}
-                onChange={(e) => {
-                  add(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-          ))}
+          <label>
+            选择文件夹
+            <input
+              type="file"
+              hidden
+              multiple
+              {...{ webkitdirectory: '' }}
+              onChange={(e) => {
+                add(Array.from(e.target.files || []));
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <FileTarget title="上传材料" onFiles={add}>
+            上传材料
+          </FileTarget>
         </div>
         <small>
-          本案文件自动列出。文件夹含子目录，仅识别文字 PDF、DOCX、MD、TXT，单份 ≤12 MiB。按名称推荐。
+          本案文件自动列出。文件夹含子目录，仅识别文字 PDF、DOC（Mac）、DOCX、MD、TXT，单份 ≤12 MiB。按名称推荐。
         </small>
         {inputs.length > 0 && (
           <>

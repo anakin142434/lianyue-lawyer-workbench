@@ -1,3 +1,4 @@
+import { FileTarget, guardFileDrop } from './FileTarget';
 import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
 import React, { useState, useEffect, useRef } from 'react';
@@ -243,7 +244,13 @@ function Editor({
       </React.Suspense>
     );
   return (
-    <div className={'letter-work' + (focus ? ' lw-focus' : '')} role="dialog" aria-label="律师函起草">
+    <div
+      className={'letter-work' + (focus ? ' lw-focus' : '')}
+      role="dialog"
+      onDragOver={guardFileDrop}
+      onDrop={guardFileDrop}
+      aria-label="律师函起草"
+    >
       <header>
         <button onClick={() => leave(close)} disabled={!!busy}>
           <ChevronLeft />
@@ -352,27 +359,24 @@ function Editor({
                 propose(undefined);
               }}
             />
-            <label className="lw-upload">
+            <FileTarget
+              className="lw-upload"
+              title="选择临时材料"
+              onFiles={(files) =>
+                run('读取文字', async () => {
+                  if (latest.current.sources.length + files.length > 12)
+                    throw Error('本次最多选择 12 份材料，请减少文件数量');
+                  for (const file of files) {
+                    const r = await service.upload(file);
+                    material(file.name, r.text);
+                  }
+                })
+              }
+            >
               <Upload />
               选择临时材料
-              <input
-                type="file"
-                multiple
-                hidden
-                accept=".docx,.pdf,.txt,.md"
-                onChange={(e) => {
-                  const files = Array.from(e.target.files || []);
-                  e.target.value = '';
-                  run('读取文字', async () => {
-                    for (const file of files) {
-                      const r = await service.upload(file);
-                      material(file.name, r.text);
-                    }
-                  });
-                }}
-              />
-            </label>
-            <small>DOCX、文字 PDF、TXT、MD · 单份 12 MiB 内。只读文字，不调用 OCR。摘录随草稿保存。</small>
+            </FileTarget>
+            <small>DOC（Mac）、DOCX、文字 PDF、TXT、MD · 单份 12 MiB 内。只读文字，不调用 OCR。摘录随草稿保存。</small>
             {scope && (
               <select
                 value=""

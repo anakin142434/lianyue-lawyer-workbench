@@ -1,3 +1,4 @@
+import {styleApi} from './personalStyle';
 import { styleInstruction } from '../referenceStyle';
 import { req } from './client';
 import type { Letter } from '../drafting';
@@ -19,6 +20,7 @@ export const draftingApi = {
     post<{ version: number }>('save', { scope, id, version, data }),
   source: (scope: string, docId: string) => post<{ text: string }>('source', { scope, docId }),
   upload: (file: File) => {
+    if (/\.doc$/i.test(file.name)) return styleApi.legacy(file);
     const body = new FormData();
     body.append('file', file);
     return req<{ text: string }>(base + 'upload', { method: 'POST', body });

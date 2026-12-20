@@ -1,3 +1,4 @@
+import { FileTarget } from './FileTarget';
 import React, { useState, useEffect, useRef } from 'react';
 import { styleApi, draftingApi } from '../../api';
 import {
@@ -246,21 +247,22 @@ function Library({ owner, kind, context, edits, apply }: Props & { owner: string
       )}
       <h4>导入同类成稿</h4>
       <div className="ps-upload">
-        {['扫描文件夹', '选择文件'].map((s, i) => (
-          <label key={s}>
-            {s}
-            <input
-              hidden
-              multiple
-              type="file"
-              {...(!i ? { webkitdirectory: '' } : { accept: '.doc,.docx,.pdf,.txt,.md' })}
-              onChange={(e) => {
-                choose(Array.from(e.target.files || []));
-                e.target.value = '';
-              }}
-            />
-          </label>
-        ))}
+        <label>
+          扫描文件夹
+          <input
+            type="file"
+            hidden
+            multiple
+            {...{ webkitdirectory: '' }}
+            onChange={(e) => {
+              choose(Array.from(e.target.files || []));
+              e.target.value = '';
+            }}
+          />
+        </label>
+        <FileTarget title="选择文件" accept=".doc,.docx,.pdf,.txt,.md" onFiles={choose}>
+          选择文件
+        </FileTarget>
       </div>
       <small>先按文件名分类，勾选后才读正文。每份 ≤ 12 MiB，建议使用脱敏成稿。扫描件请先识别。</small>
       {files.length > 0 && (
