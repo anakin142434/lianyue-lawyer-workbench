@@ -352,11 +352,11 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
         {!compactColumn && (
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">节点台账</h2>
-              <p className="text-xs text-slate-500 mt-0.5">拖到右侧日志栏即可转为办案日志，或使用上方 AI 主控批量处理</p>
+              <h2 className="text-sm font-semibold text-slate-900">本案待办事项</h2>
+              <p className="text-xs text-slate-500 mt-0.5">点击「转日志」即可记入办案日志，或用上方 AI 副驾驶批量处理</p>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setManual({ title: '', eventType: '其他', eventDate: '', eventTime: '' })} className="btn-secondary px-3 py-1.5 text-xs cursor-pointer">手动添加</button>
+              <button type="button" onClick={() => setManual({ title: '', eventType: '其他', eventDate: '', eventTime: '' })} className="btn-secondary px-3 py-1.5 text-xs cursor-pointer">+ 新增待办</button>
               <button type="button" onClick={() => void load()} title="刷新节点" className="p-2 rounded border border-slate-200 bg-white cursor-pointer">
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
@@ -485,7 +485,19 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
           );
         })()}
 
-        {planNotice && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">{planNotice}</p>}
+        {planNotice && (
+          <div role="status" className="flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+            <span className="min-w-0 flex-1">{planNotice}</span>
+            <button
+              type="button"
+              onClick={() => setPlanNotice('')}
+              aria-label="关闭提示"
+              className="shrink-0 cursor-pointer rounded p-0.5 text-amber-700 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {refreshError && (
           <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
