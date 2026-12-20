@@ -1,3 +1,5 @@
+import { BatchWorkspace } from './BatchWorkspace';
+import type { BatchDoc } from '../../draftBatch';
 import { Compare, Presets } from './Revision';
 import { revision } from '../../revision';
 import { applySuggestion, type Suggestion } from '../../drafting';
@@ -25,6 +27,10 @@ const caption = (name: string) =>
       : name;
 type Props = { current: CaseProfile | null; close: () => void };
 export function TemplateCenter({ current, close }: Props) {
+  return <ScopedTemplates key={current?.caseId || ''} current={current} close={close} />;
+}
+function ScopedTemplates({ current, close }: Props) {
+  const [batch, begin] = useState(false);
   const memory = React.useRef<Memory>({ scope: current?.caseId || '', entries: [] });
   const [library, set] = useState<Item[]>([]),
     [category, choose] = useState(''),
@@ -109,7 +115,25 @@ export function TemplateCenter({ current, close }: Props) {
   );
   return createPortal(
     <div role="dialog" onDragOver={guardFileDrop} onDrop={guardFileDrop} aria-label="文书起草" className="tc">
-      {form ? (
+      {batch ? (
+        <BatchWorkspace
+          current={current}
+          library={library}
+          close={() => begin(false)}
+          editor={(doc, save) => (
+            <Fill
+              key={doc.item.id}
+              item={doc.item}
+              lines={doc.lines}
+              current={current}
+              memory={memory.current}
+              batch={doc}
+              finish={save}
+              close={() => begin(false)}
+            />
+          )}
+        />
+      ) : form ? (
         <Fill
           key={JSON.stringify([form.item.id, current?.caseId])}
           memory={memory.current}
@@ -125,6 +149,9 @@ export function TemplateCenter({ current, close }: Props) {
               返回工作台
             </button>
             <b>法律文书起草</b>
+            <button className="selected" disabled={pending || library.length < 2} onClick={() => begin(true)}>
+              一案多文书
+            </button>
             <small>{current?.caseName || '临时起草'}　·　本机私有库</small>
           </header>
           <div className="tc-shell">
@@ -192,12 +219,20 @@ function Fill({
   current,
   close,
   memory,
-}: Props & { memory: Memory; item: Item; lines: string[] }) {
+  batch,
+  finish,
+}: Props & {
+  batch?: BatchDoc;
+  finish?: (doc: BatchDoc) => void;
+  memory: Memory;
+  item: Item;
+  lines: string[];
+}) {
   const [styles, setStyles] = useState<string[]>([]);
   const [personal, setPersonal] = useState<string[]>([]);
   const fields = fieldsFor(lines, current);
-  const [values, set] = useState(() => fields.map((f) => f.value)),
-    [ok, confirmScope] = useState(false),
+  const [values, set] = useState(() => batch?.values ?? fields.map((f) => f.value)),
+    [ok, confirmScope] = useState(batch?.checked ?? false),
     [err, error] = useState(''),
     [word, show] = useState<File>(),
     [pending, busy] = useState(false),
@@ -237,7 +272,7 @@ function Fill({
   }
   const kind = kindOf(item.name);
   const required = kind !== 'other';
-  const [parties, replaceParties] = useState<Record<string, string[]>>({});
+  const [parties, replaceParties] = useState<Record<string, string[]>>(batch?.parties ?? {});
   const missing =
     values.filter((x, i) => !parties[fields[i].row] && !x.trim()).length +
     Object.values(parties)
@@ -331,8 +366,22 @@ function Fill({
     <>
       <header>
         <button
-          disabled={pending}
+          disabled={pending || !!(batch && tip)}
           onClick={() => {
+            if (batch && finish) {
+              if (versions.length && !confirm('保留当前填写返回本组？临时版本和当前选材将关闭。')) return;
+              finish({
+                ...batch,
+                values,
+                parties,
+                checked:
+                  ok &&
+                  !Object.values(parties)
+                    .flat()
+                    .some((x) => !x.trim()),
+              });
+              return;
+            }
             if (
               (!values.some(Boolean) && !Object.keys(parties).length && !versions.length) ||
               confirm('返回后本次填写和临时版本不会保留，请先下载需要的草稿。确认返回？')
@@ -341,7 +390,7 @@ function Fill({
           }}
         >
           <ArrowLeft />
-          模板库
+          {batch ? '保留填写并返回本组' : '模板库'}
         </button>
         <b>{caption(item.name)}</b>
         <small>内部草稿 · 尚余 {missing} 项 · 不自动保存</small>
@@ -576,11 +625,20 @@ function Fill({
           {kind === 'withdraw' && (
             <p>仅用于撤回起诉，不适用于撤回反诉或上诉。部分撤诉须另行明确对象和范围。</p>
           )}
-          {required && (
+          {(required || batch) && (
             <label>
               <input type="checkbox" checked={ok} onChange={(e) => confirmScope(e.target.checked)} />{' '}
-              {kind === 'withdraw' ? '已核对委托人撤诉意愿、授权和范围' : '已核对保全对象、金额、措施与期限'}
+              {kind === 'withdraw'
+                ? '已核对委托人撤诉意愿、授权和范围'
+                : kind === 'preserve'
+                  ? '已核对保全对象、金额、措施与期限'
+                  : '已核对本份文书的主体、内容及用途'}
             </label>
+          )}
+          {batch && (
+            <p>
+              核对后点击顶部“保留填写并返回本组”。请补齐新增主体，先处理待审建议。仅保留当前模板填写，另行排版的内容不回写。
+            </p>
           )}
           <p>仅允许生成内部稿。排版页修改请另行下载。</p>
           <button

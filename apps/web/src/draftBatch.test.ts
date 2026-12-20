@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { batchDoc, compareDocs, share } from './draftBatch';
+const doc = (id: string, lines: string[]) => batchDoc({ id, name: id, category: '', count: 0 }, lines, null);
+test('仅补同角色空白，已有填写、金额和重复角色不改动', () => {
+  const lines = ['申请人：【姓名】', '被申请人：【姓名】', '【金额】', '【案号】'];
+  const a = doc('甲', lines),
+    b = doc('乙', lines),
+    c = doc('丙', [...lines, lines[0]]);
+  a.values = ['甲', '乙', '三元', '测试'];
+  b.values[1] = '原值';
+  const result = share([a, b, c], 0);
+  assert.deepEqual(result[1].values, ['甲', '原值', '', '测试']);
+  assert.equal(result[2].values[0], '');
+  assert.equal(b.values[0], '');
+});
+test('整段身份与金额不自动复用，红旗涵盖同名异角色和不同案号', () => {
+  const a = doc('甲', ['申请人：【姓名】', '【保全金额】', '【案号】']),
+    b = doc('乙', ['被申请人：【姓名】', '【请求金额】', '【案号】']);
+  a.parties[0] = ['测试方'];
+  a.values = ['', '三元', '甲'];
+  b.values = ['测试方', '五元', '乙'];
+  const rows = compareDocs([a, b]);
+  assert(rows.some((r) => r.title === '案号' && r.warning));
+  assert(rows.some((r) => r.title === '金额对照' && r.warning));
+  assert(rows.some((r) => r.title === '角色变化' && r.warning));
+});
+test('只要已切换整段身份就跳过整行，不把其他案号当本案案号', () => {
+  const a = doc('甲', ['申请人：【姓名】', '【原审案号】']),
+    b = doc('乙', ['申请人：【姓名】', '【案号】']);
+  a.values = ['原名', '案号'];
+  a.parties[0] = ['整段'];
+  assert.deepEqual(share([a, b], 0)[1].values, ['', '']);
+});
