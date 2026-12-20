@@ -37,3 +37,74 @@
 .ref-style input {
   accent-color: #941f40;
 }
+.ps-box {
+  margin: 14px 0;
+  padding: 12px;
+  background: #f4f6fa;
+  border: 1px solid #e1e4eb;
+  border-radius: 10px;
+  color: #263448;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ps-box summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #941f40;
+}
+.ps-box fieldset {
+  min-width: 0;
+}
+.ps-box select,
+.ps-box textarea {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: white;
+  margin: 8px 0;
+}
+.ps-box small,
+.ps-box b {
+  display: block;
+  margin: 7px 0;
+}
+.ps-box h4 {
+  margin: 14px 0 4px;
+  font-weight: 600;
+}
+.ps-box .ps-upload {
+  display: flex;
+  gap: 8px;
+}
+.ps-upload label {
+  cursor: pointer;
+  color: #941f40;
+}
+.ps-box input[hidden] {
+  display: none;
+}
+.ps-box .ps-scroll {
+  max-height: 185px;
+  overflow: auto;
+}
+.ps-box .ps-scroll label {
+  display: block;
+  cursor: pointer;
+}
+.ps-box .ps-scroll button {
+  white-space: normal;
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin: 4px 0;
+}
+.ps-box button.ps-save {
+  background: #941f40;
+  color: white;
+  width: 100%;
+}
+.ps-box pre {
+  white-space: pre-wrap;
+}

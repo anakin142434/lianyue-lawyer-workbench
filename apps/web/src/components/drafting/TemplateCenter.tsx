@@ -1,3 +1,4 @@
+import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
 import { EvidencePanel, type Memory } from './EvidencePanel';
 import { roleAt } from '../../templateEvidence';
@@ -194,6 +195,7 @@ function Fill({
   memory,
 }: Props & { memory: Memory; item: Item; lines: string[] }) {
   const [styles, setStyles] = useState<string[]>([]);
+  const [personal, setPersonal] = useState<string[]>([]);
   const fields = fieldsFor(lines, current);
   const [values, set] = useState(() => fields.map((f) => f.value)),
     [ok, confirmScope] = useState(false),
@@ -245,7 +247,7 @@ function Fill({
         'rewrite',
         values[i],
         '仅润色本段申请理由，不得增加事实或法律依据。',
-        styles,
+        [...styles, ...personal],
       );
       suggest({ index: i, text: result.text });
     } catch (e) {
@@ -307,6 +309,12 @@ function Fill({
       </header>
       <div className="tc-shell tc-fill">
         <aside>
+          <PersonalStyle
+            kind={item.name}
+            context={item.name + ' ' + values.join(' ')}
+            edits={values.filter((_, i) => /理由|事实/.test(fields[i].label)).join('\n')}
+            apply={setPersonal}
+          />
           <ReferenceStyle
             selected={styles}
             onChange={(tags) => {
@@ -315,7 +323,7 @@ function Fill({
             }}
           />
           <EvidencePanel
-            styles={styles}
+            styles={[...styles, ...personal]}
             {...{
               name: item.name,
               scope: current?.caseId || '',

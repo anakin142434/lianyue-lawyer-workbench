@@ -1,3 +1,4 @@
+import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -56,6 +57,7 @@ function Editor({
   const [word, setWord] = useState<File>();
   const [refId, setRefId] = useState(0);
   const [styles, setStyles] = useState<string[]>([]);
+  const [personal, setPersonal] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const id = useRef<string>(crypto.randomUUID()),
     version = useRef(0),
@@ -142,6 +144,7 @@ function Editor({
     });
   }
   function reset(value: Letter, existing?: { id: string; version: number }) {
+    setPersonal([]);
     setRefId((x) => x + 1);
     setStyles([]);
     id.current = existing?.id || crypto.randomUUID();
@@ -197,7 +200,10 @@ function Editor({
     )
       return;
     run('模型处理中', async () => {
-      const r = await service.assist(mode, text, mode === 'rewrite' ? question : '', styles);
+      const r = await service.assist(mode, text, mode === 'rewrite' ? question : '', [
+        ...styles,
+        ...personal,
+      ]);
       if (mode === 'extract') {
         setAnalysis(r.text);
         return;
@@ -331,6 +337,13 @@ function Editor({
               {current && <option value={current.caseId}>{current.caseName}</option>}
             </select>
             <p>{scope ? '仅使用选入下方的本案材料。' : '如需读取已有案件，请从对应案件页打开。'}</p>
+            <PersonalStyle
+              key={'personal' + refId}
+              kind="律师函"
+              context={d.facts + ' ' + d.body}
+              edits={d.protectedLines.join('\n')}
+              apply={setPersonal}
+            />
             <ReferenceStyle
               key={refId}
               selected={styles}
