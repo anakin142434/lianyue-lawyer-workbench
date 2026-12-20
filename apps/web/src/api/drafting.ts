@@ -22,8 +22,11 @@ export const draftingApi = {
     body.append('file', file);
     return req<{ text: string }>(base + 'upload', { method: 'POST', body });
   },
-  assist: (mode: 'compose' | 'extract' | 'rewrite', text: string, instruction: string) =>
-    post<{ text: string }>('assist', { mode, text, instruction, consent: true }),
+  assist: (
+    mode: 'compose' | 'fields' | 'grounds' | 'extract' | 'rewrite',
+    text: string,
+    instruction: string,
+  ) => post<{ text: string }>('assist', { mode, text, instruction, consent: true }),
   async word(body: string) {
     const res = await fetch(base + 'export', {
       method: 'POST',

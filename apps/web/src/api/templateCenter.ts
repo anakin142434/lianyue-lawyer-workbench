@@ -12,7 +12,7 @@ export const templateCenter = {
       body,
     });
   },
-  async word(item: Item, values: string[]) {
+  async word(item: Item, values: string[], parties: Record<string, string[]> = {}) {
     const r = await fetch(base + '/' + item.id + '/word', {
       method: 'POST',
       headers: {
@@ -20,7 +20,7 @@ export const templateCenter = {
         'X-Litigation-Workbench': '1',
         'X-Litigation-Direct-User': '1',
       },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ values, parties }),
     });
     if (!r.ok) throw Error('生成失败，请检查模板及字段。');
     return new File([await r.blob()], item.name + '-内部草稿.docx', {

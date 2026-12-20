@@ -22,11 +22,16 @@ export function registerTemplateCenter(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(url + '/:id/word', async (req, reply) => {
     const { contents } = loadTemplate(runtimeConfig.caseStorageRoot, req.params.id);
     const input = z
-      .object({ values: z.array(z.string().max(20000)).max(500) })
+      .object({
+        parties: z
+          .record(z.string().regex(/^\d+$/), z.array(z.string().trim().min(1).max(1500)).min(1).max(50))
+          .optional(),
+        values: z.array(z.string().max(20000)).max(500),
+      })
       .strict()
       .safeParse(req.body);
     if (!input.success) return fail('填写内容无效');
-    const out = renderTemplate(Buffer.from(contents, 'base64'), input.data.values);
+    const out = renderTemplate(Buffer.from(contents, 'base64'), input.data.values, input.data.parties);
     return reply.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document').send(out);
   });
 }

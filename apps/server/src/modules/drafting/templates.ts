@@ -55,15 +55,35 @@ export function parseTemplate(data: Buffer) {
     fail('请使用成对的【字段名】或【　】，不要跨段落');
   return lines;
 }
-export function renderTemplate(data: Buffer, values: string[]) {
+export function renderTemplate(data: Buffer, values: string[], parties: Record<string, string[]> = {}) {
   const { files, xml } = unpack(data);
-  let index = 0;
+  let index = 0,
+    row = -1,
+    used = 0;
   const body = xml.replace(paragraphs, (p) => {
     const matches = [...line(p).matchAll(slot)].map((m) => ({
       start: m.index!,
       end: m.index! + m[0].length,
       value: values[index++]?.trim() || m[0],
     }));
+    const names = parties[String(++row)];
+    if (names) {
+      const role = /^(申请人|被申请人|原告|被告|上诉人|被上诉人|申请执行人|被执行人)[：:]\s*【/.exec(
+        line(p),
+      )?.[1];
+      if (
+        !role ||
+        !names.length ||
+        names.some((x) => !x.trim()) ||
+        /[，。；](?:被申请人|被告)[：:]/.test(line(p))
+      )
+        fail('身份段不适合整段替换');
+      used++;
+      const style = p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/)?.[0] || '';
+      return names
+        .map((n) => '<w:p>' + style + '<w:r><w:t>' + role + '：' + encode(n.trim()) + '</w:t></w:r></w:p>')
+        .join('');
+    }
     if (!matches.length) return p;
     // Replace from the end of each Word run to keep original offsets stable.
     let offset = 0;
@@ -81,7 +101,8 @@ export function renderTemplate(data: Buffer, values: string[]) {
       return open + encode(s).replace(/\r?\n/g, '</w:t><w:br/><w:t>') + close;
     });
   });
-  if (!index || index !== values.length || !body.includes('<w:body>')) fail('字段与模板不一致，请重新打开');
+  if (used !== Object.keys(parties).length || !index || index !== values.length || !body.includes('<w:body>'))
+    fail('字段与模板不一致，请重新打开');
   const mark =
     '<w:p><w:r><w:rPr><w:color w:val="981F3E"/></w:rPr><w:t>内部草稿 · 待核实 · 不得对外发送</w:t></w:r></w:p>';
   files[key] = strToU8(body.replace('<w:body>', '<w:body>' + mark));

@@ -33,3 +33,13 @@ test('local library deduplicates by file, rejects invalid templates and paths', 
   assert.throws(() => installTemplate(root, '../模板.docx', '测试', sample));
   assert.throws(() => parseTemplate(doc('已填好的正文')));
 });
+test('replace natural-person row with multiple verified parties, escape XML and retain draft watermark', () => {
+  const out = renderTemplate(doc('申请人：【姓名】'), [''], {
+    '0': ['甲 & 乙有限公司，住所地：示例路', '示例自然人'],
+  });
+  const xml = strFromU8(unzipSync(out)[key]);
+  assert.match(xml, /申请人：甲 &amp; 乙有限公司/);
+  assert.match(xml, /申请人：示例自然人/);
+  assert.match(xml, /内部草稿/);
+  assert.throws(() => renderTemplate(doc('事实：【内容】'), [''], { '0': ['不准替换'] }));
+});

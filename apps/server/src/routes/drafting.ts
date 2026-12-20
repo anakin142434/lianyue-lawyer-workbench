@@ -127,7 +127,7 @@ export function registerDraftingRoutes(app: FastifyInstance) {
       z.object({
         consent: z.literal(true),
         text: z.string().trim().min(1).max(50000),
-        mode: z.enum(['extract', 'rewrite', 'compose']),
+        mode: z.enum(['fields', 'grounds', 'extract', 'rewrite', 'compose']),
         instruction: z.string().max(2000).default(''),
       }),
       req.body,
@@ -135,6 +135,10 @@ export function registerDraftingRoutes(app: FastifyInstance) {
     const config = resolveChatModel();
     if (!config.apiKey && !config.isLocal) fail('未配置模型密钥，请在设置中配置或使用本机规则起草。');
     const task = {
+      fields:
+        '根据文书用途、模板行和字段编号，从材料提取可直接逐字摘录的信息。仅输出 JSON 数组，每项为 {"index":字段编号,"value":"原文连续片段","source":材料编号,"quote":"包含value的原文上下文"}。同一字段不同证据的不同值分别列出。主体身份段用主体姓名字段编号，每名当事人单列，value为该主体原文中的完整身份描述，不含角色前缀。禁止猜测角色、推算期限、作出撤诉或保全决定、生成理由；材料没有的字段跳过。无结果返回[]。',
+      grounds:
+        '只根据已经勾选的证据引文和律师明确指示，拟写指定申请书事实与理由段。仅输出正文，不新增法条、事实、金额、日期或意愿。缺失信息标记【待核实】，不得推算保全期限。',
       extract:
         '按材料名称、页码、原文摘录列出合同主体、时间、对账与付款。标注矛盾与缺口，不猜测收函人或款项归属。',
       compose:
