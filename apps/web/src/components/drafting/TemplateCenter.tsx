@@ -1,3 +1,4 @@
+import { ReferenceStyle } from './ReferenceStyle';
 import { EvidencePanel, type Memory } from './EvidencePanel';
 import { roleAt } from '../../templateEvidence';
 import React, { useEffect, useState } from 'react';
@@ -192,6 +193,7 @@ function Fill({
   close,
   memory,
 }: Props & { memory: Memory; item: Item; lines: string[] }) {
+  const [styles, setStyles] = useState<string[]>([]);
   const fields = fieldsFor(lines, current);
   const [values, set] = useState(() => fields.map((f) => f.value)),
     [ok, confirmScope] = useState(false),
@@ -235,7 +237,7 @@ function Fill({
     return () => window.removeEventListener('beforeunload', warn);
   }, [values]);
   async function assist(i: number) {
-    if (!confirm('仅将本栏文字发给已配置的模型润色，可能使用云端。确认已获授权？')) return;
+    if (!confirm('将本栏文字和已选风格说明发给已配置的模型润色，可能使用云端。确认已获授权？')) return;
     busy(true);
     error('');
     try {
@@ -243,6 +245,7 @@ function Fill({
         'rewrite',
         values[i],
         '仅润色本段申请理由，不得增加事实或法律依据。',
+        styles,
       );
       suggest({ index: i, text: result.text });
     } catch (e) {
@@ -304,7 +307,15 @@ function Fill({
       </header>
       <div className="tc-shell tc-fill">
         <aside>
+          <ReferenceStyle
+            selected={styles}
+            onChange={(tags) => {
+              setStyles(tags);
+              suggest(undefined);
+            }}
+          />
           <EvidencePanel
+            styles={styles}
             {...{
               name: item.name,
               scope: current?.caseId || '',

@@ -1,3 +1,4 @@
+import { styleInstruction } from '../referenceStyle';
 import { req } from './client';
 import type { Letter } from '../drafting';
 export type Entry = { id: string; version: number; title: string; time: string };
@@ -26,7 +27,14 @@ export const draftingApi = {
     mode: 'compose' | 'fields' | 'grounds' | 'extract' | 'rewrite',
     text: string,
     instruction: string,
-  ) => post<{ text: string }>('assist', { mode, text, instruction, consent: true }),
+    styles: string[] = [],
+  ) =>
+    post<{ text: string }>('assist', {
+      mode,
+      text,
+      instruction: styleInstruction(mode, instruction, styles),
+      consent: true,
+    }),
   async word(body: string) {
     const res = await fetch(base + 'export', {
       method: 'POST',

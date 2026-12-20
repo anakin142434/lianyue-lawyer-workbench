@@ -1,3 +1,4 @@
+import { ReferenceStyle } from './ReferenceStyle';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -53,6 +54,8 @@ function Editor({
     [preview, previewVersion] = useState<{ data: Letter; version: number; id: string; time: string }>(),
     [analysis, setAnalysis] = useState('');
   const [word, setWord] = useState<File>();
+  const [refId, setRefId] = useState(0);
+  const [styles, setStyles] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const id = useRef<string>(crypto.randomUUID()),
     version = useRef(0),
@@ -139,6 +142,8 @@ function Editor({
     });
   }
   function reset(value: Letter, existing?: { id: string; version: number }) {
+    setRefId((x) => x + 1);
+    setStyles([]);
     id.current = existing?.id || crypto.randomUUID();
     version.current = existing?.version || 0;
     const next = { ...blankLetter(), ...value };
@@ -186,12 +191,13 @@ function Editor({
               : range
                 ? '选中文字和修改意见'
                 : '全文和修改意见') +
+          (mode !== 'extract' && styles.length ? '和所选风格说明' : '') +
           '提交至设置中的文本模型，可能使用云端。请确认已获授权。',
       )
     )
       return;
     run('模型处理中', async () => {
-      const r = await service.assist(mode, text, mode === 'rewrite' ? question : '');
+      const r = await service.assist(mode, text, mode === 'rewrite' ? question : '', styles);
       if (mode === 'extract') {
         setAnalysis(r.text);
         return;
@@ -325,6 +331,14 @@ function Editor({
               {current && <option value={current.caseId}>{current.caseName}</option>}
             </select>
             <p>{scope ? '仅使用选入下方的本案材料。' : '如需读取已有案件，请从对应案件页打开。'}</p>
+            <ReferenceStyle
+              key={refId}
+              selected={styles}
+              onChange={(tags) => {
+                setStyles(tags);
+                propose(undefined);
+              }}
+            />
             <label className="lw-upload">
               <Upload />
               选择临时材料

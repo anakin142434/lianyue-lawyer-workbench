@@ -7,6 +7,7 @@ type Input = { name: string; docId?: string; file?: File; selected: boolean };
 type Saved = Omit<Hit, 'source' | 'index'> & { key: string; docId: string; text: string };
 export type Memory = { scope: string; entries: Saved[] };
 type Props = {
+  styles: string[];
   name: string;
   scope: string;
   lines: string[];
@@ -16,7 +17,7 @@ type Props = {
   memory: Memory;
   apply: (values: string[], parties: Record<string, string[]>) => void;
 };
-export function EvidencePanel({ name, scope, lines, fields, values, parties, memory, apply }: Props) {
+export function EvidencePanel({ styles, name, scope, lines, fields, values, parties, memory, apply }: Props) {
   const [inputs, setInputs] = useState<Input[]>([]),
     [manual, write] = useState(''),
     [note, notify] = useState(''),
@@ -214,12 +215,13 @@ export function EvidencePanel({ name, scope, lines, fields, values, parties, mem
     notify('仅模板对应字段已填入，请检查右边模板。已登记案件的通用字段可在本次模板中心内复用。');
   }
   function grounds() {
-    if (!confirm('将本次指示及勾选的引文发送至配置的模型，请确认授权。')) return;
+    if (!confirm('将本次指示、已选风格说明及勾选的引文发送至配置的模型，请确认授权。')) return;
     run(async () => {
       const r = await draftingApi.assist(
         'grounds',
         JSON.stringify({ 文书: name, 段落: labels[reasonIndex], 引文: checked.map((h) => h.quote) }),
         instruction,
+        styles,
       );
       show(r.text);
     });
