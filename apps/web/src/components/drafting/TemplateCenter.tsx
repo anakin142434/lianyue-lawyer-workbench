@@ -1,3 +1,6 @@
+import { Compare, Presets } from './Revision';
+import { revision } from '../../revision';
+import { applySuggestion, type Suggestion } from '../../drafting';
 import { FileTarget, guardFileDrop } from './FileTarget';
 import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
@@ -107,7 +110,13 @@ export function TemplateCenter({ current, close }: Props) {
   return createPortal(
     <div role="dialog" onDragOver={guardFileDrop} onDrop={guardFileDrop} aria-label="文书起草" className="tc">
       {form ? (
-        <Fill memory={memory.current} {...form} current={current} close={() => open(undefined)} />
+        <Fill
+          key={JSON.stringify([form.item.id, current?.caseId])}
+          memory={memory.current}
+          {...form}
+          current={current}
+          close={() => open(undefined)}
+        />
       ) : (
         <>
           <header>
@@ -192,7 +201,37 @@ function Fill({
     [err, error] = useState(''),
     [word, show] = useState<File>(),
     [pending, busy] = useState(false),
-    [tip, suggest] = useState<{ index: number; text: string }>();
+    [tip, suggest] = useState<Suggestion & { index: number }>();
+  const [target, aim] = useState<{ index: number; from: number; to: number; base: string }>();
+  const [instruction, ask] = useState(''),
+    [focus, expand] = useState(false);
+  const [versions, saveVersions] = useState<
+    { values: string[]; parties: Record<string, string[]>; label: string }[]
+  >([]);
+  const panel = React.useRef<HTMLElement>(null);
+  function snapshot(label: string) {
+    saveVersions((prev) =>
+      [{ values, parties, label: label + ' · ' + new Date().toLocaleTimeString() }, ...prev].slice(0, 20),
+    );
+  }
+  const epoch = React.useRef(0);
+  function clearReview() {
+    epoch.current++;
+    aim(undefined);
+    suggest(undefined);
+    error('');
+  }
+  function selectText(i: number, el: HTMLTextAreaElement) {
+    const { selectionStart: a, selectionEnd: b } = el;
+    const from = a === b ? 0 : a,
+      to = a === b ? values[i].length : b;
+    if (!values[i].slice(from, to).trim()) return;
+    clearReview();
+    ask('');
+    aim({ index: i, from, to, base: values[i] });
+    expand(false);
+    panel.current?.scrollTo(0, 0);
+  }
   const kind = kindOf(item.name);
   const required = kind !== 'other';
   const [parties, replaceParties] = useState<Record<string, string[]>>({});
@@ -205,7 +244,7 @@ function Fill({
     set(v);
     replaceParties(ps);
     confirmScope(false);
-    suggest(undefined);
+    clearReview();
   }
   function identities(row: number, names: string[]) {
     const next = { ...parties };
@@ -216,30 +255,36 @@ function Fill({
   const change = (i: number, v: string) => {
     set(values.map((x, j) => (i === j ? v : x)));
     confirmScope(false);
-    suggest(undefined);
+    clearReview();
   };
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (values.some(Boolean)) {
+      if (values.some(Boolean) || Object.keys(parties).length || versions.length) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [values]);
-  async function assist(i: number) {
-    if (!confirm('将本栏文字和已选风格说明发给已配置的模型润色，可能使用云端。确认已获授权？')) return;
+  }, [values, parties, versions]);
+  async function assist() {
+    if (!target) return;
+    const { base, from, to, index } = target;
+    if (!confirm('将右栏所示原文、修改要求及已选风格发送至配置的模型，可能使用云端。确认已获授权？')) return;
+    const request = epoch.current;
     busy(true);
     error('');
+    suggest(undefined);
     try {
-      const result = await draftingApi.assist(
+      const r = await draftingApi.assist(
         'rewrite',
-        values[i],
-        '仅润色本段申请理由，不得增加事实或法律依据。',
+        base.slice(from, to),
+        '只返回修订后的文字，保留事实、金额和日期，不得新增法律依据。' + instruction,
         [...styles, ...personal],
       );
-      suggest({ index: i, text: result.text });
+      if (request !== epoch.current) return;
+      panel.current?.scrollTo(0, 0);
+      suggest({ ...revision(base, from, to, r.text), index });
     } catch (e) {
       error(message(e));
     } finally {
@@ -285,8 +330,8 @@ function Fill({
           disabled={pending}
           onClick={() => {
             if (
-              (!values.some(Boolean) && !Object.keys(parties).length) ||
-              confirm('返回后本次填写不会保留，请先下载需要的草稿。确认返回？')
+              (!values.some(Boolean) && !Object.keys(parties).length && !versions.length) ||
+              confirm('返回后本次填写和临时版本不会保留，请先下载需要的草稿。确认返回？')
             )
               close();
           }}
@@ -297,8 +342,9 @@ function Fill({
         <b>{caption(item.name)}</b>
         <small>内部草稿 · 尚余 {missing} 项 · 不自动保存</small>
       </header>
-      <div className="tc-shell tc-fill">
+      <div className={'tc-shell tc-fill rev-shell' + (focus ? ' rev-focus' : '')}>
         <aside>
+          <h3>材料与参考</h3>
           <PersonalStyle
             kind={item.name}
             context={item.name + ' ' + values.join(' ')}
@@ -312,7 +358,8 @@ function Fill({
               suggest(undefined);
             }}
           />
-          <EvidencePanel key={JSON.stringify([item.id,current?.caseId])}
+          <EvidencePanel
+            key={JSON.stringify([item.id, current?.caseId])}
             styles={[...styles, ...personal]}
             {...{
               name: item.name,
@@ -325,37 +372,13 @@ function Fill({
               apply,
             }}
           />
-          <h3>填写前核对</h3>
-          <p>{current?.caseName || '临时起草'}</p>
-          <p>案号、法院如有预填，请与原件核对。相同字段分别填写。未填内容保留占位符。</p>
-          {required && <p>单位或多人请切换整段身份填写，核对角色及证件信息。</p>}
-          {kind === 'preserve' && (
-            <p>仅限诉中财产保全。逐项核对金额、财产线索和担保。期限须手工确认，排版时删去不适用的措施。</p>
-          )}
-          {kind === 'withdraw' && (
-            <p>仅用于撤回起诉，不适用于撤回反诉或上诉。部分撤诉须另行明确对象和范围。</p>
-          )}
-          {required && (
-            <label>
-              <input type="checkbox" checked={ok} onChange={(e) => confirmScope(e.target.checked)} />{' '}
-              {kind === 'withdraw' ? '已核对委托人撤诉意愿、授权和范围' : '已核对保全对象、金额、措施与期限'}
-            </label>
-          )}
-          <p>仅允许生成内部稿。排版页修改请另行下载。</p>
-          <button
-            className="selected"
-            disabled={pending || !!tip || (required && !ok)}
-            onClick={() => generate(true)}
-          >
-            Word 排版
-          </button>
-          <button disabled={pending || !!tip || (required && !ok)} onClick={() => generate(false)}>
-            <Download />
-            下载内部草稿
-          </button>
-          {err && <p role="alert">{err}</p>}
         </aside>
         <main>
+          <div className="rev-toolbar">
+            <b>文稿编辑</b>
+            <small>{values.join('').length} 字已填</small>
+            <button onClick={() => expand(!focus)}>{focus ? '返回三栏' : '专注编辑'}</button>
+          </div>
           <div className="tc-sheet">
             <small>按原文填写 · 表格按单元格顺序显示 · 最终版式请看 Word</small>
             {lines.map((line, row) => {
@@ -439,18 +462,15 @@ function Fill({
                     return long ? (
                       <div key={i}>
                         <textarea rows={3} {...props} />
-                        {/理由|事实/.test(f.label) && (
-                          <button disabled={!values[i].trim() || pending} onClick={() => assist(i)}>
-                            AI 润色本段
-                          </button>
-                        )}
-                        {tip?.index === i && (
-                          <div className="tc-tip">
-                            {tip.text}
-                            <button onClick={() => change(i, tip.text)}>采纳</button>
-                            <button onClick={() => suggest(undefined)}>拒绝</button>
-                          </div>
-                        )}
+                        <button
+                          disabled={!values[i].trim() || pending}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) =>
+                            selectText(i, e.currentTarget.previousElementSibling as HTMLTextAreaElement)
+                          }
+                        >
+                          AI 修订 · 选段或整段
+                        </button>
                       </div>
                     ) : (
                       <input
@@ -468,6 +488,106 @@ function Fill({
             })}
           </div>
         </main>
+        <aside ref={panel} className="rev-side">
+          <h3>AI 修订</h3>
+          {target ? (
+            <>
+              <small>
+                {fields[target.index].label} ·{' '}
+                {target.from === 0 && target.to === target.base.length ? '整段' : '选段'}
+              </small>
+              {tip ? (
+                <Compare before={tip.base.slice(tip.from, tip.to)} after={tip.text} />
+              ) : (
+                <blockquote>{target.base.slice(target.from, target.to)}</blockquote>
+              )}
+              {tip && (
+                <div className="rev-actions">
+                  <button
+                    className="selected"
+                    disabled={pending || values[tip.index] !== tip.base}
+                    onClick={() => {
+                      snapshot('接受修订前');
+                      change(tip.index, applySuggestion(values[tip.index], tip));
+                    }}
+                  >
+                    接受修改
+                  </button>
+                  <button onClick={clearReview}>拒绝</button>
+                </div>
+              )}
+              <Presets choose={ask} />
+              <textarea
+                aria-label="修改要求"
+                placeholder="输入修改要求，或直接润色"
+                rows={3}
+                maxLength={1200}
+                value={instruction}
+                onChange={(e) => ask(e.target.value)}
+              />
+              <button disabled={pending} className="selected" onClick={assist}>
+                {pending ? '处理中…' : tip ? '重新生成' : '获取修改建议'}
+              </button>
+              {!tip && (
+                <button disabled={pending} onClick={clearReview}>
+                  取消选段
+                </button>
+              )}
+            </>
+          ) : (
+            <p>在正文的长文本框中选中文字，点击下方「AI 修订」。未选文字时修订整段。</p>
+          )}
+          {err && <p role="alert">{err}</p>}
+          <details className="rev-history" open={versions.length > 0}>
+            <summary>本次版本 · {versions.length}</summary>
+            <small>仅保留最近 20 份填写内容，退出后清空。恢复前自动留版。</small>
+            <button disabled={pending} onClick={() => snapshot('手动留版')}>
+              保存当前版本
+            </button>
+            {versions.map((v, k) => (
+              <button
+                key={k}
+                disabled={pending}
+                onClick={() => {
+                  if (confirm('恢复这份填写内容？当前填写会留版，待审建议将关闭。')) {
+                    snapshot('恢复前');
+                    apply(v.values, v.parties);
+                  }
+                }}
+              >
+                {v.label} · 恢复
+              </button>
+            ))}
+          </details>
+          <h3>导出前核对</h3>
+          <p>{current?.caseName || '临时起草'}</p>
+          <p>案号、法院如有预填，请与原件核对。相同字段分别填写。未填内容保留占位符。</p>
+          {required && <p>单位或多人请切换整段身份填写，核对角色及证件信息。</p>}
+          {kind === 'preserve' && (
+            <p>仅限诉中财产保全。逐项核对金额、财产线索和担保。期限须手工确认，排版时删去不适用的措施。</p>
+          )}
+          {kind === 'withdraw' && (
+            <p>仅用于撤回起诉，不适用于撤回反诉或上诉。部分撤诉须另行明确对象和范围。</p>
+          )}
+          {required && (
+            <label>
+              <input type="checkbox" checked={ok} onChange={(e) => confirmScope(e.target.checked)} />{' '}
+              {kind === 'withdraw' ? '已核对委托人撤诉意愿、授权和范围' : '已核对保全对象、金额、措施与期限'}
+            </label>
+          )}
+          <p>仅允许生成内部稿。排版页修改请另行下载。</p>
+          <button
+            className="selected"
+            disabled={pending || !!tip || (required && !ok)}
+            onClick={() => generate(true)}
+          >
+            Word 排版
+          </button>
+          <button disabled={pending || !!tip || (required && !ok)} onClick={() => generate(false)}>
+            <Download />
+            下载内部草稿
+          </button>
+        </aside>
       </div>
     </>
   );

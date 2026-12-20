@@ -1,3 +1,4 @@
+import { Compare, Presets } from './Revision';
 import { FileTarget, guardFileDrop } from './FileTarget';
 import { PersonalStyle } from './PersonalStyle';
 import { ReferenceStyle } from './ReferenceStyle';
@@ -215,7 +216,7 @@ function Editor({
         return;
       }
       const next = range ? r.text : mergeLines(d.body, r.text, d.protectedLines);
-      if (next === text) throw Error('无可应用的改动。手改段落请使用选段反馈。');
+      if (!next.trim() || next === text) throw Error('无可应用的改动。手改段落请使用选段反馈。');
       propose({ base: d.body, from, to, text: next });
     });
   }
@@ -376,7 +377,9 @@ function Editor({
               <Upload />
               选择临时材料
             </FileTarget>
-            <small>DOC（Mac）、DOCX、文字 PDF、TXT、MD · 单份 12 MiB 内。只读文字，不调用 OCR。摘录随草稿保存。</small>
+            <small>
+              DOC（Mac）、DOCX、文字 PDF、TXT、MD · 单份 12 MiB 内。只读文字，不调用 OCR。摘录随草稿保存。
+            </small>
             {scope && (
               <select
                 value=""
@@ -438,162 +441,13 @@ function Editor({
             )}
             <p>无需调用模型也可直接填写。正式发函需另行核验依据和原件。</p>
           </section>
-          <section>
-            <div className="lw-row">
-              <button className={!review ? 'lw-active' : ''} onClick={() => showReview(false)}>
-                信息核对
-              </button>
-              <button className={review ? 'lw-active' : ''} onClick={() => showReview(true)}>
-                审阅与反馈
-              </button>
-            </div>
-            {!review ? (
-              <>
-                {field('sender', '委托人')}
-                {field('recipient', '收函人')}
-                <div className="lw-pair">
-                  {field('total', '对账余额（元）', '30000')}
-                  {field('paid', '对账后抵扣（元）', '无抵扣请填 0')}
-                </div>
-                <div className="lw-money">
-                  拟催收本金 <strong>{amount === null ? '待核对' : '¥ ' + amount}</strong>
-                </div>
-                <small>仅填写本合同对账后已核实的抵扣合计，勿重复扣款。</small>
-                {field('term', '收到本函之日起', '例如 五个工作日')}
-                <label>
-                  事实与依据
-                  <textarea
-                    rows={5}
-                    value={d.facts}
-                    placeholder="填写履行情况、原文出处及付款归属"
-                    onChange={(e) => change({ facts: e.target.value })}
-                  />
-                </label>
-                {field('firm', '律所全称')}
-                <label>
-                  经办律师
-                  <select value={d.lawyer} onChange={(e) => change({ lawyer: e.target.value })}>
-                    <option value="">选择名册律师</option>
-                    {lawyers.map((l) => (
-                      <option key={l.id} value={l.name}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!lawyers.length && (
-                  <small>名册暂无律师，可先在右栏手写内部草稿。名册在设置的委托手续档案中维护。</small>
-                )}
-                {field('date', '落款日期', '年 月 日')}
-                <label>
-                  语气
-                  <select value={d.tone} onChange={(e) => change({ tone: e.target.value })}>
-                    <option>正式催告</option>
-                    <option>温和协商</option>
-                  </select>
-                </label>
-                <label className="lw-confirm">
-                  <input
-                    type="checkbox"
-                    checked={d.confirmed}
-                    onChange={(e) => change({ confirmed: e.target.checked })}
-                  />{' '}
-                  已核实主体、付款归属、金额及期限
-                </label>
-                {d.body ? (
-                  <p>已保留原稿。修改信息后请核对右栏正文，重新起草可另建草稿。</p>
-                ) : (
-                  <div className="lw-row">
-                    <button
-                      className="lw-primary"
-                      disabled={!ready}
-                      onClick={() => {
-                        change({ body: compose(d) });
-                        showReview(true);
-                      }}
-                    >
-                      本机起草
-                      <ArrowRight />
-                    </button>
-                    <button disabled={!ready} onClick={() => requestAI('compose')}>
-                      AI 起草
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <h3>反馈给 AI · {range ? '选段' : '全文'}</h3>
-                {range && (
-                  <>
-                    <pre>{d.body.slice(...range)}</pre>
-                    <button
-                      onClick={() => {
-                        select(undefined);
-                        propose(undefined);
-                      }}
-                    >
-                      切换全文
-                    </button>
-                  </>
-                )}
-                <textarea
-                  rows={4}
-                  value={question}
-                  onChange={(e) => {
-                    ask(e.target.value);
-                    propose(undefined);
-                  }}
-                  placeholder="把催告语气调得温和一些，保留原金额和期限。"
-                />
-                <button
-                  className="lw-primary"
-                  disabled={!question.trim() || !d.body.trim()}
-                  onClick={() => requestAI('rewrite')}
-                >
-                  <Sparkles />
-                  获取修改建议
-                </button>
-                <p>全文修改保护手改段落。需改动这些内容时，请在右栏选中文字后点「反馈选段」。</p>
-                {suggest && (
-                  <>
-                    <h3>原文</h3>
-                    <pre>{suggest.base.slice(suggest.from, suggest.to)}</pre>
-                    <h3>建议稿</h3>
-                    <pre className="lw-diff">{suggest.text}</pre>
-                    <div className="lw-row">
-                      <button
-                        onClick={() => {
-                          edit(applySuggestion(d.body, suggest));
-                          ask('');
-                        }}
-                      >
-                        接受修改
-                      </button>
-                      <button onClick={() => propose(undefined)}>拒绝</button>
-                    </div>
-                  </>
-                )}
-                <h3>复核提示</h3>
-                <p>
-                  {issues.length
-                    ? '请核对缺失或表述不同的项目：' + issues.join('、')
-                    : '表单关键文字出现在正文中，仍须人工核实。'}
-                </p>
-                {d.body.includes('【') && <p>稿件含待补充标记。</p>}
-                <label className="lw-confirm">
-                  <input type="checkbox" checked={verified} onChange={(e) => verify(e.target.checked)} />{' '}
-                  我已复核当前文字，仅作内部使用
-                </label>
-              </>
-            )}
-          </section>
           <section className="lw-page">
             <div className="lw-row">
               <button
                 onClick={() => {
                   const t = area.current!;
-                  if (t.selectionStart === t.selectionEnd) return error('请先选中右侧正文中的文字');
+                  if (t.selectionStart === t.selectionEnd) return error('请先选中中间正文中的文字');
+                  t.closest('fieldset')?.querySelector('.lw-review')?.scrollTo(0, 0);
                   select([t.selectionStart, t.selectionEnd]);
                   propose(undefined);
                   showReview(true);
@@ -653,6 +507,159 @@ function Editor({
                 {verified ? '已人工复核 · ' : ''}事实库未接入，正式定稿关闭
               </small>
             </div>
+          </section>
+          <section className="lw-review">
+            <div className="lw-row">
+              <button className={!review ? 'lw-active' : ''} onClick={() => showReview(false)}>
+                信息核对
+              </button>
+              <button className={review ? 'lw-active' : ''} onClick={() => showReview(true)}>
+                审阅与反馈
+              </button>
+            </div>
+            {!review ? (
+              <>
+                {field('sender', '委托人')}
+                {field('recipient', '收函人')}
+                <div className="lw-pair">
+                  {field('total', '对账余额（元）', '30000')}
+                  {field('paid', '对账后抵扣（元）', '无抵扣请填 0')}
+                </div>
+                <div className="lw-money">
+                  拟催收本金 <strong>{amount === null ? '待核对' : '¥ ' + amount}</strong>
+                </div>
+                <small>仅填写本合同对账后已核实的抵扣合计，勿重复扣款。</small>
+                {field('term', '收到本函之日起', '例如 五个工作日')}
+                <label>
+                  事实与依据
+                  <textarea
+                    rows={5}
+                    value={d.facts}
+                    placeholder="填写履行情况、原文出处及付款归属"
+                    onChange={(e) => change({ facts: e.target.value })}
+                  />
+                </label>
+                {field('firm', '律所全称')}
+                <label>
+                  经办律师
+                  <select value={d.lawyer} onChange={(e) => change({ lawyer: e.target.value })}>
+                    <option value="">选择名册律师</option>
+                    {lawyers.map((l) => (
+                      <option key={l.id} value={l.name}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!lawyers.length && (
+                  <small>名册暂无律师，可先在中栏手写内部草稿。名册在设置的委托手续档案中维护。</small>
+                )}
+                {field('date', '落款日期', '年 月 日')}
+                <label>
+                  语气
+                  <select value={d.tone} onChange={(e) => change({ tone: e.target.value })}>
+                    <option>正式催告</option>
+                    <option>温和协商</option>
+                  </select>
+                </label>
+                <label className="lw-confirm">
+                  <input
+                    type="checkbox"
+                    checked={d.confirmed}
+                    onChange={(e) => change({ confirmed: e.target.checked })}
+                  />{' '}
+                  已核实主体、付款归属、金额及期限
+                </label>
+                {d.body ? (
+                  <p>已保留原稿。修改信息后请核对中栏正文，重新起草可另建草稿。</p>
+                ) : (
+                  <div className="lw-row">
+                    <button
+                      className="lw-primary"
+                      disabled={!ready}
+                      onClick={() => {
+                        change({ body: compose(d) });
+                        showReview(true);
+                      }}
+                    >
+                      本机起草
+                      <ArrowRight />
+                    </button>
+                    <button disabled={!ready} onClick={() => requestAI('compose')}>
+                      AI 起草
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h3>反馈给 AI · {range ? '选段' : '全文'}</h3>
+                {range && (
+                  <>
+                    <pre>{d.body.slice(...range)}</pre>
+                    <button
+                      onClick={() => {
+                        select(undefined);
+                        propose(undefined);
+                      }}
+                    >
+                      切换全文
+                    </button>
+                  </>
+                )}
+                <Presets
+                  choose={(v) => {
+                    ask(v);
+                    propose(undefined);
+                  }}
+                />
+                <textarea
+                  rows={4}
+                  value={question}
+                  onChange={(e) => {
+                    ask(e.target.value);
+                    propose(undefined);
+                  }}
+                  placeholder="把催告语气调得温和一些，保留原金额和期限。"
+                />
+                <button
+                  className="lw-primary"
+                  disabled={!question.trim() || !d.body.trim()}
+                  onClick={() => requestAI('rewrite')}
+                >
+                  <Sparkles />
+                  获取修改建议
+                </button>
+                <p>全文修改保护手改段落。需改动这些内容时，请在中栏选中文字后点「反馈选段」。</p>
+                {suggest && (
+                  <>
+                    <Compare before={suggest.base.slice(suggest.from, suggest.to)} after={suggest.text} />
+                    <div className="lw-row">
+                      <button
+                        onClick={() => {
+                          edit(applySuggestion(d.body, suggest));
+                          ask('');
+                        }}
+                      >
+                        接受修改
+                      </button>
+                      <button onClick={() => propose(undefined)}>拒绝</button>
+                    </div>
+                  </>
+                )}
+                <h3>复核提示</h3>
+                <p>
+                  {issues.length
+                    ? '请核对缺失或表述不同的项目：' + issues.join('、')
+                    : '表单关键文字出现在正文中，仍须人工核实。'}
+                </p>
+                {d.body.includes('【') && <p>稿件含待补充标记。</p>}
+                <label className="lw-confirm">
+                  <input type="checkbox" checked={verified} onChange={(e) => verify(e.target.checked)} />{' '}
+                  我已复核当前文字，仅作内部使用
+                </label>
+              </>
+            )}
           </section>
         </fieldset>
       )}
